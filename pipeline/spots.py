@@ -38,10 +38,14 @@ NEED = {"falls": 1, "dam": 2, "lake": 4, "beach": 2, "spring": 2, "river": 5, "p
 # Overture's place categories (India only), in the old names and those of its 2026 taxonomy -> kind
 CATS = [(f"^(?:{w})$", k) for w, k in (
     ("temple|(hindu|buddhist|jain)_(temple|place_of_worship)", "temple"), ("sikh_temple|mosque|church_cathedral|.*_church|synagogue|shinto_shrines?|convents_and_monasteries|.*place_of_worship|shrine|religious_landmark", "worship"),
-    ("fort|castle", "fort"), ("palace", "palace"), ("monument|landmark_and_historical_building|historic_site|memorial_site|sculpture_statue", "monument"), ("museum|.*_museum", "museum"),
+    ("fort|castle", "fort"), ("palace", "palace"), ("monument|memorial_site", "monument"), ("landmark_and_historical_building|historic_site|sculpture_statue", "?"), ("museum|.*_museum", "museum"),
     ("national_park|state_park|nature_reserve|wildlife_sanctuary", "park"), ("zoo|aquarium", "zoo"), ("botanical_garden", "garden"), ("amusement_park|water_park", "fun"), ("beach", "beach"),
     ("boat_tours?|boat_rental_and_training|boating_places?|rafting_kayaking_area|canoe_and_kayak_hire_service|jet_skis_rental|parasailing_ride_service|sailing_area|snorkeling|surfing|windsurfing_center|.*diving_center", "boat"),
     ("campground", "camp"), ("lookout|observatory", "view"), ("waterfall", "falls"), ("cave", "cave"), ("lake", "lake"), ("dam", "dam"), ("mountain", "peak"), ("island", "island"))]
+# "historic site" is a catch-all that also holds housing projects and shops: such a place is kept only when its name says what it is
+BY_NAME = [("temple", r"temple|mandir|devasthan|devalaya|kovil|gudi$|ashram"), ("worship", r"masjid|mosque|church|dargah|gurudwara|gurdwara|vihar[ae]?$|basadi|monastery"), ("falls", r"falls$|waterfall"), ("dam", r"\bdam$"),
+           ("cave", r"\bcaves?$"), ("fort", r"\b(fort|qila|quila|killa|durg)\b"), ("palace", r"\b(palace|mahal)$"), ("museum", r"museum"), ("beach", r"beach$"), ("view", r"view ?point"),
+           ("ruins", r"\bruins\b|archaeolog"), ("monument", r"\b(monument|memorial|samadhi|smarak|statue|minar|tomb|maqbara|stupa|gopuram|stambha?|cenotaph|step ?well|baoli)\b")]
 # places people have asked for: added only if no source has them
 MUST = [{"name": "Sabarimala", "alt": "Shabarimala;Sabarimalai;Sabarimala Ayyappa Temple;ശബരിമല;ಶಬರಿಮಲೆ;சபரிமலை;శబరిమల;सबरीमाला", "k": "temple", "lat": 9.4346, "lon": 77.0814, "n": 20}]
 INDIA_BOX = (67.5, 6.0, 98.0, 37.6)
@@ -120,7 +124,11 @@ def overture_sights(pd, build):
     p["k"] = ""
     for w, k in reversed(CATS):
         p.loc[p["cat"].str.contains(w, regex=True, na=False), "k"] = k
-    many = p["k"].isin(["temple", "worship"])   # hundreds of thousands: only those the source is sure of
+    vague = p["k"] == "?"
+    p.loc[vague, "k"] = ""
+    for k, w in reversed(BY_NAME):
+        p.loc[vague & p["name"].str.contains(f"(?:{w})", case=False, regex=True, na=False), "k"] = k
+    many = ~vague & p["k"].isin(["temple", "worship"])   # hundreds of thousands: only those the source is sure of
     p = p[(p["k"] != "") & (~many | (p["conf"] >= 0.95)) & p["name"].str.len().between(3, 60)].sort_values("conf", ascending=False, kind="stable")
     p = p[~p["k"].isin(["temple", "worship"]) | (p["k"].isin(["temple", "worship"]).cumsum() <= 40_000)].copy()
     print("sights in India:", p["k"].value_counts().to_dict())
