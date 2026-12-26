@@ -60,3 +60,20 @@ txt = "\n".join("\t".join([cc, code, place, a1, "", "", "", (rest or [""])[0], "
 with zipfile.ZipFile(raw / "geonames_postal.zip", "w") as z:
     z.writestr("allCountries.txt", txt + "\n")
 print("ok")
+
+# GeoNames' main file and Overture's base and places themes, for pipeline/spots.py
+import io, zipfile
+R = [("Belgrade", "Belgrade", "Beograd,Belgrad,Београд,Belgrado,Beogradi,Belgrad stad,बेलग्रेड", 44.804, 20.4651, "P", "PPLC", "RS", 1273651, ""), ("Mumbai", "Mumbai", "Bombay,Bombai,Mumbay,मुंबई", 19.0728, 72.8826, "P", "PPLA", "IN", 12691836, ""),
+     ("Kolar", "Kolar", "Kolar,Kolara", 13.1377, 78.1299, "P", "PPL", "IN", 138462, ""), ("Smallville", "Smallville", "", 44.9, 20.9, "P", "PPL", "RS", 300, ""),
+     ("Jog Falls", "Jog Falls", "Gersoppa Falls,Joga,Jog Waterfall,Gerosoppa", 14.2294, 74.8125, "H", "FLLS", "IN", 0, ""), ("Nandi Hills", "Nandi Hills", "Nandidurg", 13.3702, 77.6835, "T", "MT", "IN", 0, "1478"),
+     ("Mount Everest", "Mount Everest", "Sagarmatha,Chomolungma,Everest,Qomolangma,Monte Everest,Mont Everest,Everestas", 27.98791, 86.92529, "T", "PK", "NP", 0, "8848"), ("Knob", "Knob", "", 40.1, -80.2, "T", "MT", "US", 0, "300"),
+     ("Kolar Betta", "Kolar Betta", "", 13.145, 78.10, "T", "HLL", "IN", 0, "1200"), ("Palar", "Palar", "Palar River,Palar Nadi,Palaru", 13.10, 78.20, "H", "STM", "IN", 0, "")]
+buf = io.StringIO()
+for i, (n, a, alt, la, lo, c, code, cc, pop, ele) in enumerate(R):
+    buf.write("\t".join(map(str, [i + 1, n, a, alt, la, lo, c, code, cc, "", "", "", "", "", pop, ele, "", "", "2026-01-01"])) + "\n")
+with zipfile.ZipFile(raw / "geonames_all.zip", "w") as z:
+    z.writestr("allCountries.txt", buf.getvalue())
+pd.DataFrame([("falls", "Jog Falls", None, "Q1", 74.812, 14.229), ("dam", "Betamangala Tank Dam", None, None, 78.33, 13.01), ("view", "Antaragange Viewpoint", None, None, 78.105, 13.140), ("falls", "Antaragange Falls", None, None, 78.108, 13.138)],
+             columns=["k", "name", "en", "wd", "lon", "lat"]).to_parquet(raw / "overture_spots_base_2026-12-16.0.parquet")
+pd.DataFrame([("Kolaramma Temple", None, "hindu_temple", 0.98, 78.129, 13.134), ("Doubtful Temple", None, "hindu_temple", 0.8, 78.13, 13.13), ("Kolar Boating Point", None, "boat_rental_and_training", 0.8, 78.14, 13.12)],
+             columns=["name", "en", "cat", "conf", "lon", "lat"]).to_parquet(raw / "overture_spots_sights_2026-12-16.0.parquet")

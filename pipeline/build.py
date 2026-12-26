@@ -1,4 +1,4 @@
-"""Boundary Maps data build.
+"""Everyplace Maps: border data build.
 
 Downloads open boundary data, normalises one layer per level, then writes:
   web/tiles/<layer>.pmtiles        vector tiles (tippecanoe), one file per layer
@@ -26,7 +26,7 @@ import shapely
 ROOT = Path(__file__).resolve().parents[1]
 RAW, CLEAN, WEB = ROOT / "build" / "raw", ROOT / "build" / "clean", ROOT / "web"
 CFG = json.loads((ROOT / "config" / "layers.json").read_text())
-LAYERS = {l["id"]: l for l in CFG["levels"] + CFG["overlays"] + CFG.get("places", [])}
+LAYERS = {l["id"]: l for l in CFG["levels"] + CFG["overlays"] + CFG.get("places", []) if "made_by" not in l}
 
 RS = "https://github.com/ramSeraph/indian_admin_boundaries/releases/download"
 NE = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson"

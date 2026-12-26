@@ -1,4 +1,4 @@
-# Boundary Maps: notes for Claude Code
+# Everyplace Maps (was Boundary Maps): notes for Claude Code
 
 ## Goal
 A Google-Maps-like web app (installable PWA) for India, and later the world. Administrative borders change with zoom (country → state → district → taluk/tehsil → village), and one tap answers *"which village / panchayat / taluk / district / constituency / PIN / police station / ward is this?"*, and at sea *"whose waters is this?"*. Map views add every road with highway numbers, railways and stations worldwide, airports worldwide, rivers and lakes, and terrain (contours, 3D, height on tap). Outside India the sheet gives the nearest postal code. User research said that tap-for-every-jurisdiction view is the most wanted feature; protect it.
@@ -22,6 +22,9 @@ web/geocodes.js           location codes (window.GEO): DMS, Plus Codes, UTM/MGRS
 pipeline/emergency_numbers.py   web/emergency.json from Google libphonenumber, run at deploy time (Prepare site step)
 pipeline/search_index.py   spelling-tolerant search: renamed-place rows and the sound-alike index web/search/~*.json, run at deploy time
 pipeline/pack.py          last deploy step: gzips web/search and web/shapes in place, fails the deploy over 1 GB
+pipeline/spots.py          named places: `build` (cached apart from the borders) and `merge` (every deploy, before search_index.py)
+pipeline/countries.py      web/countries.json (committed): facts for the country cards and the quiz
+web/guides.js              permission rules and official links for treks and pilgrim places, with the date they were checked
 web/sw.js, manifest.json  PWA; sw.js also serves saved offline areas
 tests/                    offline browser tests (Playwright) and synthetic sample data
 .github/workflows/build-and-deploy.yml   build data (cached between runs) and deploy to GitHub Pages
@@ -42,7 +45,7 @@ python pipeline/serve.py                   # http://localhost:8000
 - **Data cache:** builds are cached under `data-<hash of build.py/requirements/layers.json>-<month>-<options>-<run id>`; pushes that only touch the app reuse the newest one. Run the workflow manually with *rebuild* to force fresh data.
 - **App:** test at phone width (~400px): tap → sheet lists every layer and the height; search "kolar" → district outlined; search "560001" → PIN area; deep link `#map=11/12.97/77.59&at=12.97,77.59` opens the sheet; `&at=9.95,76.10` → "Territorial sea of India" with sea depth; Layers → Map views → roads/rail/water/terrain/3D; KML download opens in Google Earth.
 - **Location codes:** `python tests/test_geocodes.py` checks `web/geocodes.js` against openlocationcode, utm and mgrs on ~4,000 points, plus India Post's Dak Bhawan DIGIPIN example.
-- **Browser tests:** `python tests/test_app.py` (setup at the top of the file; `tests/make_places_sample.py` stands in for Overture stations and GeoNames postal codes). It replaces OpenFreeMap, Mapterhorn, AWS and unpkg with synthetic data, so it runs without network access; `tests/make_sea_sample.py` lets `build.py --only sea` run offline too.
+- **Browser tests:** `python tests/test_places.py` (search, places, nearby, location, countries, roads; ~2 min) and `python tests/test_app.py` (setup at the top of the file; `tests/make_places_sample.py` stands in for Overture stations and GeoNames postal codes). It replaces OpenFreeMap, Mapterhorn, AWS and unpkg with synthetic data, so it runs without network access; `tests/make_sea_sample.py` lets `build.py --only sea` run offline too.
 - Bump the `?v=` cache key? Not needed: the app appends `build.json`'s `built` timestamp to data URLs.
 
 ## Conventions
@@ -55,6 +58,12 @@ python pipeline/serve.py                   # http://localhost:8000
 - Spelling-tolerant search: `pipeline/search_index.py` (deploy step, idempotent) adds rows for renamed places (`ALIASES`: old name → current name of a country, state, district or taluk; such rows carry `a: 1`) and writes `web/search/~<skel3>.json` = `{shard key: [[skeleton, row index], …]}`. `skeleton()` (same in the script and `web/app.js`; `tests` compares them) keeps the first letter and the consonants after folding ph/f, w/v, q/k, z/j, h after a consonant and doubled letters. `soundAlike()` adds such rows to the typed matches.
 - `local` (state, district, taluk, village): the name in the state's language from OpenStreetMap, matched by `local_names()` (position plus `sound()`, a consonant skeleton shared by Latin and Indic scripts; `same_place()` keeps Khurd / Budruk, Chikka / Dodda, old / new … apart). It is shown in the sheet and searchable, not drawn on the map: MapLibre can't shape Indic scripts. Never fill gaps by transliteration.
 - `hood` (Overture neighbourhoods): areas nest, `rank` (from the area) puts the smallest first and the sheet names the bigger ones (`hits.hood.more`). `max_mb` in layers.json drops a layer whose tiles grow past it.
+- Named places (`spot`, `made_by: "spots.py"`, so `build.py` skips it): tile props `k` (kind; `KIND` in app.js gives label, view, icon), `i` importance 0-3 (search level `SPOTS`), `en`, `ele`. Kinds `city` and `river` are only in the search. `merge` must stay idempotent; `BUILD.spots` is part of the cache version.
+- Tapped or found shops, hotels, bus stops and peaks of the street map are `poi.layer === 'osm'`: no fid, no `poi=` link. `findNear()` (Nearby tab) and `nearNamed()` (search from zoom 12) read z14 tiles through `poiTile()`.
+- `fillPlan()` fills `#planBox`: what lies on a tapped river, or nearest station / airport, permits (`permitHTML`, `web/guides.js`) and similar places near a spot.
+- Roads: `roads` = none | plain | big (setting, not a view in the list); `big` switches on the `roads` view, `none` hides the base map's own `transportation*` layers.
+- Live location (`me`, `locate()`): watchPosition, quick rough fix first, follows until the map is dragged. SOS keeps its own.
+- Road check (`checkRoute()`, `riskHTML()`): `alongRoute(samples, 20)` on the first 40 tiles; automatic up to 60 km.
 - Layout: `#tabs` (bottom bar; a rail on the left when wide, or low and landscape: `isWide()` reads which from the CSS), `#fabs` (SOS first, location, zoom on desktops), cards `#sheet` and `#panel`, bars `#dirBar`, `#measureBar`, `#yearBar` (their bottom edge is `--bar`). **Tabs, SOS and location must stay visible and uncovered** at any size, browser zoom, page pinch (`pinTabs()`) and "desktop site" on a phone (`.shrunk`); the tests check seven screens. Bars and cards use `touch-action: pan-x pan-y`, so pinching them never zooms the page. `syncUI()` marks the current tab.
 - `#hint` is the place chip: names under the middle of the map from tiles already drawn (`queryRenderedFeatures`), no downloads.
 - Directions (`dir`, `setDir()`, `findRoute()`, `renderDir()`): ends are `{name, ll, mine?, about?}`. `endFor()` turns a search result into a point: a district or taluk means its main town, else its middle, and the sheet says so. Link params `from`, `to`, `fn`, `tn`, `by`. Tests replace the server with `osrm()`.

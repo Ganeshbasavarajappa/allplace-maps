@@ -163,6 +163,7 @@ async def sheet_at(pg, at, wait_height=True):
 
 async def main():
     OUT.mkdir(exist_ok=True)
+    subprocess.run([sys.executable, str(ROOT / "pipeline/spots.py"), "merge"], check=True)   # places and country names (deploy step)
     subprocess.run([sys.executable, str(ROOT / "pipeline/search_index.py"), str(ROOT / "web/search")], check=True)   # sound-alike index (deploy step)
     subprocess.run([sys.executable, str(ROOT / "pipeline/pack.py"), str(ROOT / "web")], check=True)   # gzip, as deployed
     srv = subprocess.Popen([sys.executable, str(ROOT / "pipeline/serve.py"), str(PORT)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -177,7 +178,8 @@ async def main():
             await pg.goto(f"http://localhost:{PORT}/#map=11.6/13.0/77.62")
             await pg.wait_for_timeout(4000)
             await pg.click("#layersBtn")
-            for v in ("roads", "rail", "water"):
+            await pg.check("input[name=roads][value=big]")
+            for v in ("rail", "water"):
                 await pg.check(f'[data-view="{v}"]')
             await pg.click("#layersBtn")
             await pg.wait_for_timeout(2500)
@@ -225,7 +227,8 @@ async def main():
             await pg.goto(f"http://localhost:{PORT}/?r=views#map=12/12.9781/77.5695")
             await pg.wait_for_timeout(2500)
             await pg.click("#layersBtn")
-            for v in ("rail", "air", "roads"):
+            await pg.check("input[name=roads][value=big]")
+            for v in ("rail", "air"):
                 await pg.check(f'[data-view="{v}"]')
             await pg.click("#layersBtn")
             await pg.wait_for_timeout(3000)
@@ -415,7 +418,7 @@ async def main():
             await pg.click("#exploreBtn")
             # the tabs and SOS stay on screen at every size and zoom, and nothing covers them
             onscreen = """() => { const v = visualViewport, out = [];
-              for (const q of ['#exploreBtn', '#dirBtn', '#layersBtn', '#measureBtn', '#savedBtn', '#helpBtn', '#locateBtn']) {
+              for (const q of ['#exploreBtn', '#dirBtn', '#layersBtn', '#nearBtn', '#savedBtn', '#helpBtn', '#locateBtn']) {
                 const e = document.querySelector(q), r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
                 const seen = r.left >= v.offsetLeft - 1 && r.right <= v.offsetLeft + v.width + 1 && r.top >= v.offsetTop - 1 && r.bottom <= v.offsetTop + v.height + 1;
                 if (!seen || !e.contains(document.elementFromPoint(x, y))) out.push(q); }
@@ -429,7 +432,7 @@ async def main():
                     await (await cx.new_cdp_session(pz)).send("Emulation.setPageScaleFactor", {"pageScaleFactor": zoom}); await pz.wait_for_timeout(500)
                 gone = [f"card: {await pz.evaluate(onscreen)}"]
                 if zoom == 1:
-                    for tab in ("layersBtn", "savedBtn", "measureBtn", "dirBtn"):
+                    for tab in ("layersBtn", "savedBtn", "nearBtn", "dirBtn"):
                         await pz.click("#" + tab); await pz.wait_for_timeout(250); gone.append(f"{tab}: {await pz.evaluate(onscreen)}")
                     await pz.goto(f"http://localhost:{PORT}/?r=z{link}"); await pz.wait_for_selector(".d-sum", timeout=20000); await pz.wait_for_timeout(300)
                     gone.append("travel modes: " + str(await pz.evaluate("""() => [...document.querySelectorAll('[data-by],#dSwap,#dClose,#dFrom,#dTo')].filter(e => { const r = e.getBoundingClientRect(); return (e.matches('input') && r.width < 80) || !e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }).map(e => e.id || e.dataset.by)""")))
@@ -472,7 +475,7 @@ async def main():
                 await pg.set_input_files("#mFile", files=[{"name": name, "mimeType": mime, "buffer": data}])
             await pg.evaluate("location.hash='#map=11/13.37/77.68'")
             await pg.wait_for_timeout(1500)
-            await pg.click("#measureBtn")
+            await pg.click("#menuBtn"); await pg.click("#measureBtn")
             await open_route("Nandi hills.gpx", gpx([(13.37, 77.60 + i * 0.002) for i in range(81)]))
             await pg.wait_for_selector("#sheet svg.profile", timeout=30000)
             t = await pg.inner_text("#sheetBody")

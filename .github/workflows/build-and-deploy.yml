@@ -46,6 +46,7 @@ jobs:
       - name: Work out the data cache key
         id: ver
         run: |
+          echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
           opts=$(printf '%s-%s' "$VILLAGE_STATES" "$POLICE_STATES" | tr -c 'A-Za-z0-9-' '_')
           echo "key=data-${{ hashFiles('pipeline/build.py', 'pipeline/requirements.txt', 'config/layers.json') }}-$(date -u +%Y-%m)-$opts" >> "$GITHUB_OUTPUT"
 
@@ -66,12 +67,27 @@ jobs:
         id: need
         run: echo "build=${{ (steps.data.outputs.cache-matched-key == '' || inputs.rebuild) && 'yes' || 'no' }}" >> "$GITHUB_OUTPUT"
 
+      # Cities, temples, hills, waterfalls … (pipeline/spots.py): their own cache, so a change there doesn't rebuild the borders.
+      - name: Restore the places data
+        id: spots
+        uses: actions/cache/restore@v4
+        with:
+          path: build/spots
+          key: spots-${{ hashFiles('pipeline/spots.py', 'pipeline/requirements.txt') }}-${{ steps.ver.outputs.month }}-${{ github.run_id }}
+          restore-keys: |
+            spots-${{ hashFiles('pipeline/spots.py', 'pipeline/requirements.txt') }}-${{ steps.ver.outputs.month }}-
+            spots-
+
+      - name: Decide whether to make the places data again
+        id: places
+        run: echo "build=${{ (!startsWith(steps.spots.outputs.cache-matched-key, format('spots-{0}-{1}-', hashFiles('pipeline/spots.py', 'pipeline/requirements.txt'), steps.ver.outputs.month)) || inputs.rebuild) && 'yes' || 'no' }}" >> "$GITHUB_OUTPUT"
+
       - name: Install system tools
-        if: steps.need.outputs.build == 'yes'
+        if: steps.need.outputs.build == 'yes' || steps.places.outputs.build == 'yes'
         run: sudo apt-get update -q && sudo apt-get install -y -q p7zip-full build-essential libsqlite3-dev zlib1g-dev
 
       - name: Cache tippecanoe
-        if: steps.need.outputs.build == 'yes'
+        if: steps.need.outputs.build == 'yes' || steps.places.outputs.build == 'yes'
         id: tc
         uses: actions/cache@v4
         with:
@@ -79,14 +95,14 @@ jobs:
           key: tippecanoe-${{ runner.os }}-v1
 
       - name: Build tippecanoe
-        if: steps.need.outputs.build == 'yes' && steps.tc.outputs.cache-hit != 'true'
+        if: (steps.need.outputs.build == 'yes' || steps.places.outputs.build == 'yes') && steps.tc.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 https://github.com/felt/tippecanoe.git /tmp/tc
           make -C /tmp/tc -j"$(nproc)"
           mkdir -p ~/tippecanoe-bin && cp /tmp/tc/tippecanoe /tmp/tc/tile-join ~/tippecanoe-bin/
 
       - uses: actions/setup-python@v5
-        if: steps.need.outputs.build == 'yes'
+        if: steps.need.outputs.build == 'yes' || steps.places.outputs.build == 'yes'
         with:
           python-version: "3.12"
           cache: pip
@@ -111,12 +127,31 @@ jobs:
             web/build.json
           key: ${{ steps.ver.outputs.key }}-${{ github.run_id }}
 
+      - name: Build the places data
+        id: mkspots
+        if: steps.places.outputs.build == 'yes'
+        run: |
+          export PATH="$HOME/tippecanoe-bin:$PATH"
+          pip install -q -r pipeline/requirements.txt
+          mkdir -p build
+          if python pipeline/spots.py build 2>&1 | tee build/spots-log.txt; then grep -q '"partial": true' build/spots/info.json || echo "ok=yes" >> "$GITHUB_OUTPUT"
+          else echo "::warning::Places data not built: an older copy is used if there is one"; fi
+
+      - name: Save the places data for later runs
+        if: steps.mkspots.outputs.ok == 'yes'
+        uses: actions/cache/save@v4
+        with:
+          path: build/spots
+          key: spots-${{ hashFiles('pipeline/spots.py', 'pipeline/requirements.txt') }}-${{ steps.ver.outputs.month }}-${{ github.run_id }}
+
       - name: Collect the build report
         if: always()
         run: |
           mkdir -p report
           if [ -f build/report.md ]; then cp build/report.md report/; else echo "No data build in this run (cached data reused, or the build stopped early - see log-tail.txt)." > report/report.md; fi
           if [ -f build/log.txt ]; then tail -n 300 build/log.txt > report/log-tail.txt; fi
+          if [ -f build/spots-log.txt ]; then cp build/spots-log.txt report/; fi
+          if [ -f build/spots/info.json ]; then cp build/spots/info.json report/spots-info.json; fi
           if [ -f web/build.json ]; then cp web/build.json report/; fi
           du -sh web/tiles web/search web/shapes > report/sizes.txt 2>/dev/null || true
           ls -l web/tiles >> report/sizes.txt 2>/dev/null || true
@@ -134,6 +169,8 @@ jobs:
           test -f web/build.json || { echo "::error::No map data was built"; exit 1; }
           bash pipeline/fetch_fonts.sh
           python3 pipeline/emergency_numbers.py web/emergency.json || echo "::warning::Emergency numbers not updated (SOS falls back to 112)"
+          python3 pipeline/spots.py merge || { echo "::error::Places could not be added to the search"; exit 1; }
+          sed -i "s#ganeshbasavarajappa.github.io/boundary-maps/#ganeshbasavarajappa.github.io/${{ github.event.repository.name }}/#g" web/index.html   # links follow the repository's name
           python3 pipeline/search_index.py web/search || echo "::warning::Sound-alike search index not made (search still works as typed)"
           sudo apt-get install -y -q librsvg2-bin >/dev/null || { sudo apt-get update -q >/dev/null && sudo apt-get install -y -q librsvg2-bin >/dev/null; }
           for s in 192 512; do rsvg-convert -w $s -h $s web/icons/icon.svg -o web/icons/icon-$s.png; done

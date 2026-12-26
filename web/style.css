@@ -234,3 +234,27 @@ body.dir #sheetClose{display:none}
 #yearBar button{border:1px solid var(--line);background:var(--soft);border-radius:14px;padding:6px 12px;min-height:38px;min-width:38px}
 #yearBar .primary{background:var(--accent);color:var(--on);border-color:var(--accent)}
 body:has(#notice:not([hidden])) #yearBar{top:calc(146px + env(safe-area-inset-top))}   /* below a notice, not under it */
+
+/* live location, nearby, places, countries */
+.me{width:18px;height:18px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 1px 6px rgba(15,23,42,.45);box-sizing:content-box;pointer-events:none}
+.me.moving::before{content:"";position:absolute;left:50%;top:-13px;transform:translateX(-50%);border:6px solid transparent;border-top:0;border-bottom:10px solid #2563eb}
+#locateBtn.on{color:var(--accent)}#locateBtn.follow{background:var(--accent);color:var(--on)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.chips button{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:18px;padding:6px 13px;font-size:14px;min-height:40px}
+.chips button::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--c)}
+.chips button[aria-pressed=true]{background:var(--tint);border-color:var(--accent);color:var(--accent);font-weight:600}
+ul.near,#panel ul.near{list-style:none;margin:6px 0 0;padding:0}
+.near button{width:100%;display:flex;align-items:center;gap:11px;text-align:left;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);padding:9px 0;min-height:48px;font-size:14.5px}
+.near i{width:10px;height:10px;border-radius:50%;flex:none}.near em{font-style:normal;font-size:22px;flex:none}
+.near span{flex:1;font-weight:600;overflow-wrap:anywhere}.near small{display:block;font-weight:400;color:var(--muted);font-size:12.5px}.near b{font-weight:500;color:var(--muted);font-size:13px;white-space:nowrap}
+.sh-h{font-size:14px;margin:18px 0 4px}
+.tips{margin:4px 0 0;padding-left:18px;font-size:13.5px}.tips li{margin:5px 0}.tips a{color:var(--accent)}
+.nbs{display:flex;flex-wrap:wrap;gap:6px}.nbs button{border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:14px;padding:4px 11px;min-height:34px;font-size:13px}
+.links button{width:100%;display:flex;align-items:center;gap:12px;padding:11px 0;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);font-size:14.5px;text-align:left;min-height:46px}
+#cFind{width:100%;box-sizing:border-box;height:44px;margin-top:14px;border:1px solid var(--line);border-radius:14px;background:var(--soft);color:var(--ink);font:inherit;font-size:16px;padding:0 14px}
+#panel .actions button{min-height:42px}
+.ask{font-size:18px!important}.ask .flag{display:block;font-size:72px;line-height:1.3}.score b{font-size:40px;color:var(--accent)}
+.answers{display:grid;gap:8px}.answers button{border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:14px;min-height:48px;padding:8px 14px;font-size:15.5px;text-align:left}
+.answers .right{background:#15803d;border-color:#15803d;color:#fff}.answers .wrong{background:#b91c1c;border-color:#b91c1c;color:#fff}
+#panel.half{max-height:max(130px,min(46vh,100vh - var(--tabs) - var(--safe) - var(--top)))}
+.half .chips{flex-wrap:nowrap;overflow-x:auto;margin:0 -18px 6px;padding:0 18px 4px;scrollbar-width:none}.half .chips button{flex:none}.half .chips::-webkit-scrollbar{display:none}

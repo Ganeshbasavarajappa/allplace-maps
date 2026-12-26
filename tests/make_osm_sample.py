@@ -22,6 +22,7 @@ def main():
     rail = LineString([(77.30, 13.00), (77.50, 12.98), (77.57, 12.977), (77.75, 13.05), (77.95, 13.15)])
     metro = LineString([(77.52, 12.98), (77.57, 12.976), (77.64, 12.98)])
     river = LineString([(77.30, 13.30), (77.45, 13.20), (77.60, 13.15), (77.80, 13.05)])
+    falls_river = LineString([(78.00, 13.20), (78.108, 13.14), (78.20, 13.09)])   # past Antaragange Falls (tests/make_places_sample.py)
     stream = LineString([(77.62, 13.02), (77.64, 13.05), (77.66, 13.09)])
     minor = LineString([(77.60, 13.000), (77.62, 13.004), (77.64, 13.000)])
     track = LineString([(77.60, 13.010), (77.64, 13.012)])
@@ -36,15 +37,18 @@ def main():
                              ({"class": "primary_construction", "brunnel": "bridge"}, bridge), ({"class": "secondary_construction"}, build),
                              ({"class": "minor", "brunnel": "ford"}, ford), ({"class": "minor", "access": "no"}, closed),
                              ({"class": "service", "access": "no"}, driveway),
+                             ({"class": "secondary_construction", "brunnel": "bridge"}, LineString([(78.0804, 13.1153), (78.0824, 13.1161)])),   # on the test route Kolar - Malur
                              ({"class": "trunk"}, nh), ({"class": "primary"}, sh), ({"class": "motorway"}, mw),
                              ({"class": "rail", "subclass": "rail"}, rail), ({"class": "transit", "subclass": "subway"}, metro)])
     write("transportation_name", [({"class": "trunk", "ref": "NH44", "name": "Bellary Road"}, nh),
                                   ({"class": "primary", "ref": "SH9", "name": "Hosur Road"}, sh), ({"class": "motorway", "name": "Expressway"}, mw)])
-    write("waterway", [({"class": "river", "name": "Arkavathi"}, river), ({"class": "stream", "intermittent": 1}, stream)])
+    write("waterway", [({"class": "river", "name": "Arkavathi"}, river), ({"class": "river", "name": "Palar"}, falls_river), ({"class": "stream", "intermittent": 1}, stream)])
     write("water", [({"class": "lake"}, Polygon([(77.60, 12.94), (77.63, 12.94), (77.635, 12.96), (77.60, 12.965)])),
                     ({"class": "lake", "intermittent": 1}, Polygon([(77.66, 13.02), (77.68, 13.02), (77.68, 13.035), (77.66, 13.035)]))])
     write("water_name", [({"class": "lake", "name": "Bellandur Lake"}, Point(77.615, 12.952))])
-    write("poi", [({"class": "railway", "subclass": "station", "name": "KSR Bengaluru"}, Point(77.57, 12.977))])
+    write("poi", [({"class": "railway", "subclass": "station", "name": "KSR Bengaluru"}, Point(77.57, 12.977)),
+                  ({"class": "lodging", "subclass": "hotel", "name": "Hotel Mayura"}, Point(77.505, 13.302)), ({"class": "lodging", "subclass": "hostel", "name": "Backpackers"}, Point(77.512, 13.31)),
+                  ({"class": "bus", "subclass": "bus_stop", "name": "Temple Road"}, Point(77.503, 13.301)), ({"class": "restaurant", "subclass": "restaurant", "name": "Udupi Grand"}, Point(77.501, 13.299))])
     write("mountain_peak", [({"class": "peak", "name": "Nandi Hills", "ele": 1478}, Point(77.68, 13.37))])
     park = {"class": "national_park", "name": "Bannerghatta National Park", "name_en": "Bannerghatta National Park"}
     write("park", [(park, Polygon([(77.54, 12.76), (77.62, 12.76), (77.62, 12.84), (77.54, 12.84)])), ({**park, "rank": 1}, Point(77.58, 12.80))])

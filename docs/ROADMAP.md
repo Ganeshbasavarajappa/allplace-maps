@@ -45,6 +45,13 @@
 - [x] Tabs (Explore, Directions, Layers, Measure, Saved) that stay on screen at any page zoom, screen size and in "desktop site"; draggable card; place chip; pin; larger text
 - [x] Directions from A to B: drive, cycle, walk; other routes; turns; places on the way; links
 
+## v1.7 (December 2026): Everyplace Maps
+- [x] Search finds cities, temples, hills, waterfalls, dams and countries by any name (Sabarimala, Serbia, USA); fewer sound-alikes when the name was found
+- [x] Map views: waterfalls and dams with the rivers; mountains, trails and camps; temples, forts and sights. Cards with how to get there and permission rules
+- [x] Nearby tab in place of Measure (now in the ☰ menu); live location that follows you; roads hidden, shown or bold
+- [x] Directions check the road for unfinished bridges, road works, fords and unpaved stretches
+- [x] Countries of the world: facts and quiz
+
 ## Next (each is a GitHub issue)
 0. **Streets, shops and addresses in From / To**: needs a geocoder whose terms allow it (Photon and Nominatim could not be tested yet)
 1. **Accounts and sync** (#10): needs the owner's Supabase project.

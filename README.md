@@ -1,6 +1,6 @@
-# Boundary Maps
+# Everyplace Maps
 
-**Which village, taluk, district and constituency is this?** An open map of India whose borders change as you zoom (state → district → taluk/tehsil → village) and that tells you every jurisdiction for any spot you tap.
+**A free, open map of every place in the world**, with extra depth for India. Search cities, temples, hills, waterfalls and dams; find hotels, bus stops and hospitals nearby; get directions that check the road for unfinished bridges; and see every border from country to village, with every jurisdiction for any spot you tap.
 
 **Live app:** https://ganeshbasavarajappa.github.io/boundary-maps/ (on a phone, open it and choose *Add to Home Screen*)
 
@@ -11,6 +11,12 @@
 - **Download a border** as KML (opens in Google Earth or Google My Maps) or GeoJSON, for districts, taluks, constituencies, police stations and wards.
 - **Share a link** to a spot or a boundary, **save places** on your device, and **measure** distance and area (in km², hectares, acres and guntas).
 - **Sea borders.** Territorial sea (12 nautical miles), contiguous zone (24 nm), Exclusive Economic Zone (200 nm) and the boundary lines between countries, such as the India–Sri Lanka line in the Palk Strait, with treaty years. Tap the sea to see whose waters it is, or "High seas" beyond every country's zone.
+- **Places worldwide**: cities, waterfalls, dams, lakes, beaches, hills, passes, caves, viewpoints, camps, temples, forts, museums and more, in the search and as map views (*Rivers, waterfalls and dams*; *Mountains, trails and camps*; *Temples, forts and sights*). A place's card gives the nearest station and airport, permission rules with the official site, safety tips and similar places near it. Tap a river to list the waterfalls and dams on it.
+- **Nearby**: hotels, food, bus stops, stations, hospitals, medicines, fuel, ATMs, toilets, police, shops and more around you, nearest first.
+- **Live location** that follows you.
+- **Road check**: directions warn about unfinished bridges, road works, fords and unpaved stretches on the way.
+- **Countries of the world**: capital, population, languages, currency and neighbours, and a quiz.
+- **Roads your way**: hide them, show them, or show them bold with highway numbers.
 - **Map views** (Layers button): roads with highway numbers (NH, SH, expressways), railways and stations, rivers, lakes and tanks, and terrain with hill shading, contour lines in metres and 3D tilt.
 - **Railways worldwide** (Map views → Railways): overview lines from zoom 3, major stations named from zoom 7, every station from zoom 11, with station codes (SBC, YPR). Tap a station for its details; search by name or code.
 - **Airports worldwide** (Map views → Airports): international and domestic airports with IATA/ICAO codes and runways. Tap one for its codes, website and Wikipedia; search "BLR".
@@ -25,7 +31,7 @@
 - **Land records**: the sheet links to the official portal of the state you tap (31 states and union territories).
 - **Move saved places** to another phone or computer with a file (Saved places).
 - **Location codes.** Every spot's Plus Code (works anywhere), UTM and MGRS grid references (used by search and rescue) and, in India, its DIGIPIN. Tap one to copy it. Search accepts any of them, or coordinates such as `12.9716, 77.5946`.
-- **Trek planner.** With the measure tool, tap out a route or open a GPX, KML or GeoJSON file, then tap Profile: length, climb and descent, an elevation profile you can scrub along (the point shows on the map), walking time, the villages, taluks, districts, states and countries it passes through, protected areas it enters and road warnings near it. Save it as GPX (with heights) or KML.
+- **Trek planner.** With Measure (☰ menu), tap out a route or open a GPX, KML or GeoJSON file, then tap Profile: length, climb and descent, an elevation profile you can scrub along (the point shows on the map), walking time, the villages, taluks, districts, states and countries it passes through, protected areas it enters and road warnings near it. Save it as GPX (with heights) or KML.
 - **Spelling-tolerant search.** Old spellings and transliterations find the place: Tumkur finds Tumakuru, Chikmagalur Chikkamagaluru, Bangalore the Bengaluru districts, Muenchen München. Renamed places too: Belgaum finds Belagavi, Gulbarga Kalaburagi, Bombay Mumbai.
 - **Offline areas.** Layers → Offline → Save this area keeps the map on screen for use without a connection: borders and “what’s here”, OpenStreetMap roads and warnings, heights, and search for the places in it. Saved areas are listed with their size; update or delete them there.
 - **Borders in the past.** Layers → Map views → Borders in the past: pick a year (or open a link with `y=1956`) to see the borders of that time worldwide from OpenHistoricalMap, and tap to see the country, state and district a spot belonged to then, next to today's answer.

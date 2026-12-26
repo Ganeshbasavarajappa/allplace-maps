@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f172a">
-<meta name="description" content="Open map of borders that change as you zoom: state, district, taluk and village in India, countries and sea borders worldwide. Tap anywhere for every jurisdiction, the height, road warnings, protected areas and the spot's Plus Code, UTM/MGRS and DIGIPIN. SOS shows the local emergency numbers.">
-<title>Boundary Maps — which village, taluk and district am I in?</title>
+<meta name="description" content="Free, open world map: search cities, temples, hills, waterfalls and dams, find hotels and bus stops nearby, get directions that warn about unfinished bridges, and see every border from country to village. Tap anywhere for every jurisdiction, the height, road warnings, protected areas and the spot's Plus Code, UTM/MGRS and DIGIPIN. SOS shows the local emergency numbers.">
+<title>Everyplace Maps — every place, border, river and mountain, one tap away</title>
 <link rel="canonical" href="https://ganeshbasavarajappa.github.io/boundary-maps/">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Boundary Maps: which village, taluk and district am I in?">
-<meta property="og:description" content="Tap anywhere to see the village, panchayat, taluk, district, constituency, PIN code and police station. Works worldwide, free, no sign-in.">
+<meta property="og:title" content="Everyplace Maps: every place, border, river and mountain, one tap away">
+<meta property="og:description" content="Search any place, find what is nearby, get directions, and tap anywhere for its village, district, PIN code and height. Works worldwide, free, no sign-in.">
 <meta property="og:url" content="https://ganeshbasavarajappa.github.io/boundary-maps/">
 <meta property="og:image" content="https://ganeshbasavarajappa.github.io/boundary-maps/icons/share.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -25,7 +25,7 @@
 <header id="top">
   <form id="searchbox" role="search" autocomplete="off">
     <button type="button" id="menuBtn" class="icon" aria-label="About and help"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-    <input id="q" type="search" placeholder="Search village, taluk, district, PIN…" aria-label="Search places" enterkeyhint="search">
+    <input id="q" type="search" placeholder="Search a place, village, PIN…" aria-label="Search places" enterkeyhint="search">
     <button type="button" id="clearQ" class="icon" aria-label="Clear search" hidden><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </form>
   <ul id="results" role="listbox" hidden></ul>
@@ -41,7 +41,7 @@
   <button class="tab" id="exploreBtn" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.1-7-11.5A7 7 0 0 1 19 9.5C19 14.9 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span>Explore</span></button>
   <button class="tab" id="dirBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l9.2 9.2-9.2 9.2L2.8 12z"/><path d="M9 14.5V12a1 1 0 0 1 1-1h4.5M12.5 8.8l2.2 2.2-2.2 2.2"/></svg><span>Directions</span></button>
   <button class="tab" id="layersBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg><span>Layers</span></button>
-  <button class="tab" id="measureBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg><span>Measure</span></button>
+  <button class="tab" id="nearBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/><path d="M10.5 7.5v6M7.5 10.5h6"/></svg><span>Nearby</span></button>
   <button class="tab" id="savedBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg><span>Saved</span></button>
 </nav>
 
@@ -88,6 +88,7 @@
 <script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js" crossorigin="anonymous"></script>
 <script src="mvt.js"></script>
 <script src="geocodes.js"></script>
+<script src="guides.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
