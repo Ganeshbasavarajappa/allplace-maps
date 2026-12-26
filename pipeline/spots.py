@@ -35,12 +35,12 @@ GN = {"FLLS": "falls", "DAM": "dam", "LK": "lake", "LKS": "lake", "RSV": "lake",
 # how many other names a feature needs outside India: a rough sign that it is known beyond its own village
 NEED = {"falls": 1, "dam": 2, "lake": 4, "beach": 2, "spring": 2, "river": 5, "peak": 4, "volcano": 0, "pass": 2, "cave": 1, "glacier": 4, "temple": 1, "worship": 4,
         "fort": 2, "palace": 2, "monument": 2, "ruins": 2, "museum": 2, "park": 2, "zoo": 0, "garden": 1, "fun": 1, "island": 4}
-# words in Overture's place categories (India only) -> kind
+# Overture's place categories (India only), in the old names and those of its 2026 taxonomy -> kind
 CATS = [(f"^(?:{w})$", k) for w, k in (
-    ("temple|hindu_temple|buddhist_temple|jain_temple", "temple"), ("sikh_temple|mosque|church_cathedral|.*_church|synagogue|shinto_shrines|convents_and_monasteries", "worship"),
-    ("fort|castle", "fort"), ("palace", "palace"), ("monument|landmark_and_historical_building|sculpture_statue", "monument"), ("museum|.*_museum", "museum"),
+    ("temple|(hindu|buddhist|jain)_(temple|place_of_worship)", "temple"), ("sikh_temple|mosque|church_cathedral|.*_church|synagogue|shinto_shrines?|convents_and_monasteries|.*place_of_worship|shrine|religious_landmark", "worship"),
+    ("fort|castle", "fort"), ("palace", "palace"), ("monument|landmark_and_historical_building|historic_site|memorial_site|sculpture_statue", "monument"), ("museum|.*_museum", "museum"),
     ("national_park|state_park|nature_reserve|wildlife_sanctuary", "park"), ("zoo|aquarium", "zoo"), ("botanical_garden", "garden"), ("amusement_park|water_park", "fun"), ("beach", "beach"),
-    ("boat_tours|boat_rental_and_training|boating_places|rafting_kayaking_area|canoe_and_kayak_hire_service|jet_skis_rental|parasailing_ride_service|sailing_area|snorkeling|surfing|windsurfing_center|.*diving_center", "boat"),
+    ("boat_tours?|boat_rental_and_training|boating_places?|rafting_kayaking_area|canoe_and_kayak_hire_service|jet_skis_rental|parasailing_ride_service|sailing_area|snorkeling|surfing|windsurfing_center|.*diving_center", "boat"),
     ("campground", "camp"), ("lookout|observatory", "view"), ("waterfall", "falls"), ("cave", "cave"), ("lake", "lake"), ("dam", "dam"), ("mountain", "peak"), ("island", "island"))]
 # places people have asked for: added only if no source has them
 MUST = [{"name": "Sabarimala", "alt": "Shabarimala;Sabarimalai;Sabarimala Ayyappa Temple;ശബരിമല;ಶಬರಿಮಲೆ;சபரிமலை;శబరిమల;सबरीमाला", "k": "temple", "lat": 9.4346, "lon": 77.0814, "n": 20}]
@@ -121,7 +121,8 @@ def overture_sights(pd, build):
     for w, k in reversed(CATS):
         p.loc[p["cat"].str.contains(w, regex=True, na=False), "k"] = k
     many = p["k"].isin(["temple", "worship"])   # hundreds of thousands: only those the source is sure of
-    p = p[(p["k"] != "") & (~many | (p["conf"] >= 0.95)) & p["name"].str.len().between(3, 60)].copy()
+    p = p[(p["k"] != "") & (~many | (p["conf"] >= 0.95)) & p["name"].str.len().between(3, 60)].sort_values("conf", ascending=False, kind="stable")
+    p = p[~p["k"].isin(["temple", "worship"]) | (p["k"].isin(["temple", "worship"]).cumsum() <= 40_000)].copy()
     print("sights in India:", p["k"].value_counts().to_dict())
     p["alt"], p["n"], p["src"] = p["en"].fillna(""), 0, 2
     return p
@@ -235,12 +236,13 @@ def make():
     print(len(g), "places,", int(ind.sum()), "in India;", g["k"].value_counts().to_dict())
 
     # The whole site must stay under 1 GB: if these places take too much of it, the least known ones outside India go first
-    for lowest in (3, 2, 1):
-        keep = ((g["country"] == "India") | (g["i"] <= lowest) | (g["src"] == 3)).values
+    for lowest in (4, 3, 2, 1):   # 4: all; 3: without the obscure peaks, dams, passes and rivers; then by importance
+        plain = g["k"].isin(["peak", "dam", "pass", "river", "lake", "island"]) & (g["i"] == 3)
+        keep = ((g["country"] == "India") | (g["i"] <= lowest) & (~plain | (lowest == 4)) | (g["src"] == 3)).values
         count, rows = write_out(g[keep], zoom[keep], build)
         tiles, packed = (OUT / "spot.pmtiles").stat().st_size / 1e6, (OUT / "rows.json.gz").stat().st_size / 1e6
         print(f"importance up to {lowest}: {count} places, tiles {tiles:.0f} MB, search rows {packed:.0f} MB")
-        if tiles <= 50 and packed <= 30:
+        if tiles <= 45 and packed <= 25:
             break
     beginnings = Counter(build.shard_key(r["n"]) for r in rows)
     print("largest search files (rows):", beginnings.most_common(10))
