@@ -3,7 +3,7 @@ OpenFreeMap (base style, OpenStreetMap tiles, fonts), Mapterhorn and AWS elevati
 
 setup (once):
   pip install playwright numpy pillow && python -m playwright install chromium
-  npm install --prefix tests maplibre-gl@4.7.1 pmtiles@3.2.1 maplibre-contour@0.2.0
+  npm install --prefix tests --legacy-peer-deps maplibre-gl@4.7.1 pmtiles@3.2.1 maplibre-contour@0.2.0 @mapbox/mapbox-gl-rtl-text@0.2.3
   python tests/make_osm_sample.py && python tests/make_ohm_sample.py
   python tests/make_sea_sample.py build/raw && python tests/make_places_sample.py build/raw
   OVERTURE_RELEASE=2026-12-16.0 python pipeline/build.py --villages KARNATAKA,KERALA --police Karnataka   # airports, overview railways: GitHub
@@ -24,7 +24,8 @@ NM = T / "node_modules"
 OUT = T / "out"
 PORT = 8797
 SCRIPTS = {"maplibre-gl.js": NM / "maplibre-gl/dist/maplibre-gl.js", "maplibre-gl.css": NM / "maplibre-gl/dist/maplibre-gl.css",
-           "pmtiles.js": NM / "pmtiles/dist/pmtiles.js", "index.min.js": NM / "maplibre-contour/dist/index.min.js"}
+           "pmtiles.js": NM / "pmtiles/dist/pmtiles.js", "index.min.js": NM / "maplibre-contour/dist/index.min.js",
+           "mapbox-gl-rtl-text.min.js": NM / "@mapbox/mapbox-gl-rtl-text/mapbox-gl-rtl-text.min.js"}
 STREETS = {"version": 8, "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
            "sources": {"openmaptiles": {"type": "vector", "url": "https://tiles.openfreemap.org/planet"}},
            "layers": [{"id": "background", "type": "background", "paint": {"background-color": "#f8f4f0"}},

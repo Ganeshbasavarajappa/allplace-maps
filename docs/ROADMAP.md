@@ -56,6 +56,7 @@
 - [x] 3D button: hills and buildings in 3D, buildings in the colour of their height with tags on the tallest roofs, tap for the height and floors
 - [x] Land coloured by height with a legend that follows what is on screen; stretch for the hills; places to see in 3D; links that open in 3D
 - [x] After each deploy a browser takes pictures of real places on the live site (`live-check` branch)
+- [x] Found with those pictures: names in Arabic, Urdu, Persian and Hebrew were missing on the map; a tower mapped in parts is one building; a tap on a tower no longer opens an icon it hides; peaks have English names and the highest keeps its name
 - [ ] Heights for buildings that OpenStreetMap has none for (most of India): needs an open height dataset small enough for the 1 GB site, or a tile server
 
 ## Next (each is a GitHub issue)

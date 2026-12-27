@@ -23,6 +23,8 @@ const BATHY = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{
 const OHM = { type: 'vector', url: 'https://vtiles.openhistoricalmap.org/maps/ohm.json' };
 const OHM_ADMIN = 'https://vtiles.openhistoricalmap.org/maps/ohm_admin.json';
 const THIS_YEAR = new Date().getFullYear();
+// Draws Arabic, Urdu, Persian and Hebrew names. Not 0.3.0: MapLibre 4.7.1 can't load it, and then leaves such names out, and every label after them in the same tile
+const RTL_JS = 'https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.2.3/mapbox-gl-rtl-text.min.js';
 const CONTOURS_JS = 'https://unpkg.com/maplibre-contour@0.2.0/dist/index.min.js';   // contour lines made in the browser from the DEM
 const VIEWS = [
   { id: 'rail', label: 'Railways and stations' },
@@ -106,7 +108,7 @@ async function init() {
   LAYERS.forEach(L => { if (!known.has(L.id) && (L.kind === 'level' || L.on)) visible.add(L.id); });
   store.set('known', [...new Set([...known, ...LAYERS.map(l => l.id)])]);
 
-  try { maplibregl.setRTLTextPlugin('https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js', true); } catch { /* already set */ }
+  maplibregl.setRTLTextPlugin(RTL_JS, true).catch(() => { /* already set */ });
   const proto = new pmtiles.Protocol();
   maplibregl.addProtocol('pmtiles', proto.tile);
   maplibregl.addProtocol('land', landTile);
@@ -154,10 +156,13 @@ async function init() {
     const poi = poiAt(e.point);
     const river = !poi && riverAt(e.point);
     tapTimer = setTimeout(async () => {
-      if (poi) return showHere(poi.ll, { poi });
-      const my = sheetSeq, b = views.has('3d') ? await within(buildingUnder(e.point, e.lngLat).catch(() => null), 1500) : null;   // in 3D: the building under the finger, not the ground behind it
+      if (poi && !poi.low) return showHere(poi.ll, { poi });
+      const my = sheetSeq, solid = (pt, ll) => within(buildingUnder(pt, ll).catch(() => null), 1500), front = poi && await solid(map.project(poi.ll), poi.ll);
       if (my !== sheetSeq) return;
-      if (b && b.height !== NO_HEIGHT) return showHere(b.ll, { building: b, poi: { layer: 'osm', fid: 0, props: { class: 'building', name: `Building, ${tallText(b.height)}` }, ll: b.ll } });
+      if (poi && !(front && drawnTall(front) > 12)) return showHere(poi.ll, { poi });   // an icon hidden by a tower can't be seen, so it isn't meant
+      const b = views.has('3d') ? await solid(e.point, e.lngLat) : null;   // in 3D: the building under the finger, not the ground behind it
+      if (my !== sheetSeq) return;
+      if (b && b.height !== NO_HEIGHT) return showHere(b.ll, { building: b, poi: { layer: 'osm', fid: 0, props: { class: 'building', name: `Building, ${tallText(b)}` }, ll: b.ll } });
       showHere(b ? b.ll : e.lngLat, { river, building: b });
     }, 280);
   });
@@ -353,7 +358,8 @@ function viewLayers(sat, hasContours) {
     lay('labels', 'terrain', { id: 'peak', type: 'circle', 'source-layer': 'mountain_peak', minzoom: 9, filter: cls('peak', 'volcano'),
       paint: { 'circle-radius': 3, 'circle-color': '#854d0e', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1 } });
     lay('labels', 'terrain', { id: 'peak_name', type: 'symbol', 'source-layer': 'mountain_peak', minzoom: 9, filter: cls('peak', 'volcano'),
-      layout: { 'text-field': ['case', ['has', 'ele'], ['concat', ['coalesce', ['get', 'name'], 'Peak'], '\n', ['number-format', ['get', 'ele'], {}], ' m'], ['coalesce', ['get', 'name'], '']],
+      layout: { 'text-field': ['case', ['has', 'ele'], ['concat', ['coalesce', ...PEAK_NAME, 'Peak'], '\n', ['number-format', ['get', 'ele'], {}], ' m'], ['coalesce', ...PEAK_NAME, '']],
+        'symbol-sort-key': ['-', 0, ['to-number', ['get', 'ele'], 0]],   // where names would overlap, the highest peak keeps its name
         'text-font': FONT, 'text-size': 12.5, 'text-anchor': 'top', 'text-offset': [0, 0.5], 'text-max-width': 8 },
       paint: { 'text-color': sat ? '#fff' : '#431407', 'text-halo-color': halo, 'text-halo-width': 2 } });
   }
@@ -684,6 +690,7 @@ async function landTile({ url }) {
   return { data: await createImageBitmap(out) };
 }
 const landURL = () => `land://${heights.lo}/${heights.hi}/{z}/{x}/{y}`;
+const PEAK_NAME = ['name:en', 'name:latin', 'name_en', 'name'].map(k => ['get', k]);   // name_en is the local name where there is no English one
 
 // Where the screen looks at the ground, from the camera alone. The library's own answer reads the terrain back from the
 // graphics card, far too slow for many points. All in pixels at the zoom of the map, from its middle: x east, y north, z up.
@@ -779,8 +786,10 @@ function keepGround(m) {
 }
 function raise() {
   stretched = stretch();
-  if (map.terrain) { map.terrain.exaggeration = stretched; map.triggerRepaint(); }   // setTerrain() on top of a terrain leaves the old one's textures in the graphics memory (MapLibre 4.7)
-  else map.setTerrain({ source: 'dem3d', exaggeration: stretched });
+  if (map.terrain) { map.terrain.exaggeration = stretched; return map.triggerRepaint(); }   // setTerrain() on top of a terrain leaves the old one's textures in the graphics memory (MapLibre 4.7)
+  const tiles = map.style.sourceCaches.dem3d;   // after a change of style the height tiles are still here: 4.7.1 would download them again, and then never count them as loaded (no "load", no "idle")
+  tiles.reload = () => {};
+  try { map.setTerrain({ source: 'dem3d', exaggeration: stretched }); } finally { delete tiles.reload; }
 }
 
 function buildingLayers(sat) {
@@ -803,11 +812,14 @@ async function tagRoofs() {
       if (put.length >= 9) break;
       const b = bboxOf(f.geometry), ll = { lng: (b[0] + b[2]) / 2, lat: (b[1] + b[3]) / 2 }, h = f.properties.render_height, p = onScreen(c, ll, h);
       if (!p || covered(p) || put.some(q => Math.abs(q.x - p.x) < 62 && Math.abs(q.y - p.y) < 30)) continue;
+      const part = await partAt(ll, h).catch(() => null);
+      if (my !== tagging) return;
+      if (part && (!part.tag || next.some(r => r.of === part.of && r.h === h && distKm(r.ll, ll) < 0.06))) continue;   // one tag for each tower of a building mapped in parts
       const s = sight(c, p), m = 111320, back = { lng: ll.lng + s.east * h / (m * Math.cos(ll.lat * Math.PI / 180)), lat: ll.lat + s.north * h / m };   // the ground behind the roof
       const hit = await buildingAlong(s, back, map.queryTerrainElevation(ll) ?? 0).catch(() => null);
       if (my !== tagging) return;
       if (hit && hit.at > h + 1) continue;   // another building stands in front of it
-      put.push(p); next.push({ ll, h, el: Object.assign(document.createElement('span'), { textContent: metres(h) }) });
+      put.push(p); next.push({ ll, h, of: part?.of, el: Object.assign(document.createElement('span'), { textContent: metres(part?.tag || h) }) });
     }
   }
   for (const r of roofs) r.el.remove();
@@ -853,30 +865,51 @@ async function buildingAlong(s, ll, level) {   // from the ground at ll, `level`
         if (cuts[i] > far) break;
         const foot = spot((cuts[i] + Math.min(cuts[i + 1], 2 * roof - cuts[i])) / 2), rise = level - (map.queryTerrainElevation(foot) ?? 0);   // a spot inside the walls, and how much higher the ground behind is
         const at = Math.min(cuts[i + 1], roof - rise);   // the highest point of the line within the walls: the one nearest to the viewer
-        if (at >= Math.max(cuts[i], base - rise) && !(best?.at >= at)) best = { at, height: roof, ll: foot };
+        if (at >= Math.max(cuts[i], base - rise) && !(best?.at >= at)) best = { at, height: F.props.part?.whole || roof, part: roof, ll: foot };
       }
     }
   }
   return best;
 }
 const buildingTiles = new Map();   // 'x/y' -> Promise of the decoded buildings of a zoom-14 tile, the last few
-function buildingTile(x, y) {
+function buildingTile(x, y, raw) {   // raw: the tile, if it is here already
   const k = `${x}/${y}`;
   if (!buildingTiles.has(k)) {
-    const p = omtTile(14, x, y).then(b => (b?.length ? MVT.decode(b, 'building', 3, q => q.hide_3d !== true) : { extent: 4096, feats: [] }));
+    const p = Promise.resolve(raw || omtTile(14, x, y)).then(b => {
+      const B = b?.length ? MVT.decode(b, 'building', 3) : { extent: 4096, feats: [] }, drawn = [], outlines = [], wholes = new Map();
+      for (const F of B.feats) (F.props.hide_3d === true ? outlines : drawn).push(F);
+      B.feats = drawn; B.outlines = { extent: B.extent, feats: outlines };
+      // hide_3d: the outline of a building that is mapped in parts (a podium, tiers, a spire). The parts are drawn; each learns how tall the whole is.
+      for (const F of drawn) {
+        const round = outlines.filter(o => F.box[0] > o.box[0] - 4 && F.box[1] > o.box[1] - 4 && F.box[2] < o.box[2] + 4 && F.box[3] < o.box[3] + 4);
+        if (round.length) for (const { props } of MVT.hitsIn({ extent: B.extent, feats: round }, { fx: (F.box[0] + F.box[2]) / 2 / B.extent, fy: (F.box[1] + F.box[3]) / 2 / B.extent })) wholes.has(props) ? wholes.get(props).push(F) : wholes.set(props, [F]);
+      }
+      for (const [o, parts] of wholes) {
+        const top = Math.max(...parts.map(F => F.props.render_height)), whole = Math.max(top, o.render_height > NO_HEIGHT ? o.render_height : 0);
+        for (const F of parts) F.props.part = { of: o, whole, tag: F.props.render_height === top ? whole   // what its roof tag says; none where a higher part adjoins, so each tower of a pair has one, and a tier has none
+          : parts.some(G => G.props.render_height > F.props.render_height && G.box[0] < F.box[2] + 4 && G.box[2] > F.box[0] - 4 && G.box[1] < F.box[3] + 4 && G.box[3] > F.box[1] - 4) ? null : F.props.render_height };
+      }
+      return B;
+    });
     p.catch(() => buildingTiles.delete(k));
     buildingTiles.set(k, p);
     if (buildingTiles.size > Math.max(8, innerWidth * innerHeight / 160000)) buildingTiles.delete(buildingTiles.keys().next().value);
   }
   return buildingTiles.get(k);
 }
-const tallText = h => `about ${metres(h)} tall`;
+async function partAt(ll, h) {   // {of, whole, tag} of the part with its middle at ll and its roof at h, if it belongs to a bigger building
+  const t = MVT.tileAt(ll.lng, ll.lat, 14), B = await buildingTile(t.x, t.y), x = t.fx * B.extent * 2, y = t.fy * B.extent * 2;
+  return B.feats.find(F => F.props.part && F.props.render_height === h && Math.abs(F.box[0] + F.box[2] - x) < 6 && Math.abs(F.box[1] + F.box[3] - y) < 6)?.props.part;
+}
+const drawnTall = b => b.part * 512 * 2 ** map.getZoom() / (40075016.686 * Math.cos(b.ll.lat * Math.PI / 180)) * camera().sp;   // a building's height on the screen, in pixels
+const tallText = ({ height: h, part: p }) => (p > NO_HEIGHT && p < h * 0.95 ? `${metres(p)} here, ${metres(h)} at its highest` : `about ${metres(h)} tall`);
 function buildingHTML() {
-  const h = here?.building?.height;
+  const b = here?.building, h = b?.height;
   if (h == null) return '';
   if (h === NO_HEIGHT) return views.has('3d') ? plainRow(NOT_KNOWN, 'Building', 'Height not known yet', 'OpenStreetMap has no height for it, so 3D draws it 5 m tall') : '';
   const floors = Math.max(1, Math.round(h / 3.66));   // the tiles count 3.66 m a floor where only the number of floors is mapped
-  return plainRow(TALL.filter(([m]) => h >= m).pop()[1], 'Building', tallText(h).replace('a', 'A'), `${h <= 100 ? `As tall as about ${floors} floor${floors === 1 ? '' : 's'} · h` : 'H'}eight from OpenStreetMap`);
+  const t = tallText(b);
+  return plainRow(TALL.filter(([m]) => h >= m).pop()[1], 'Building', t.charAt(0).toUpperCase() + t.slice(1), `${h <= 100 && t.startsWith('a') ? `As tall as about ${floors} floor${floors === 1 ? '' : 's'} · h` : 'H'}eight from OpenStreetMap`);
 }
 
 function drawLegend() {
@@ -895,8 +928,8 @@ function drawLegend() {
 }
 
 const SEE = [   // name, latitude, longitude, zoom, bearing, tilt
-  ['Nandi Hills', 13.3702, 77.6835, 13.2, 20, 66], ['Mount Everest', 27.9881, 86.925, 11.6, 25, 68], ['Grand Canyon', 36.093, -112.115, 12.4, -20, 66],
-  ['Burj Khalifa, Dubai', 25.1965, 55.2745, 15.4, 30, 62], ['Manhattan, New York', 40.7525, -73.9815, 15, 30, 62], ['Lower Parel, Mumbai', 18.9995, 72.826, 15.3, 20, 62],
+  ['Nandi Hills', 13.3702, 77.6835, 13.2, 20, 66], ['Mount Everest', 27.9881, 86.925, 11.6, 25, 68], ['Grand Canyon', 36.13, -112.11, 12.2, -20, 55],
+  ['Burj Khalifa, Dubai', 25.2017, 55.2773, 14.8, 30, 62], ['Manhattan, New York', 40.7525, -73.9815, 15, 30, 62], ['Lower Parel, Mumbai', 18.9995, 72.826, 15.3, 20, 62],
 ];
 function heightsPanel() {
   const seg = [['auto', 'Auto'], [1, '1×'], [2, '2×'], [3, '3×']], touch = matchMedia('(pointer: coarse)').matches;
@@ -972,14 +1005,15 @@ function drawIcon(id) {
 /* ------------------------------------------------------------------ places: stations and airports */
 function poiAt(pt) {   // the symbol under a tap: a station, airport, named place, or a shop, bus stop or peak of the street map
   const own = { v_station: 'rail', v_station_all: 'rail', v_airport: 'airport', v_spot_water: 'spot', v_spot_hike: 'spot', v_spot_sights: 'spot', near_pt: 'near' };
-  const layers = map.getStyle().layers.filter(l => (own[l.id] || (['symbol', 'circle'].includes(l.type) && ['poi', 'mountain_peak'].includes(l['source-layer']))) && map.getLayoutProperty(l.id, 'visibility') !== 'none').map(l => l.id);
+  const order = map.getStyle().layers, solid = order.findIndex(l => l.id === 'v_buildings');
+  const layers = order.filter(l => (own[l.id] || (['symbol', 'circle'].includes(l.type) && ['poi', 'mountain_peak'].includes(l['source-layer']))) && map.getLayoutProperty(l.id, 'visibility') !== 'none').map(l => l.id);
   const near = f => { const q = map.project(f.geometry.coordinates); return (q.x - pt.x) ** 2 + (q.y - pt.y) ** 2; };
   const f = (layers.length ? map.queryRenderedFeatures([[pt.x - 16, pt.y - 16], [pt.x + 16, pt.y + 16]], { layers }) : [])
     .filter(f => f.geometry.type === 'Point' && near(f) <= 16 ** 2).sort((a, b) => near(a) - near(b) || !own[a.layer.id] - !own[b.layer.id])[0];   // the icon under the finger, not its label
   if (!f) return null;
   const [lng, lat] = f.geometry.coordinates, layer = own[f.layer.id] || 'osm';
   if (layer === 'near') return near_.list[f.properties.ni]?.poi || null;
-  return { layer, fid: f.id ?? f.properties.fid, props: { ...f.properties, name: f.properties.name_en || f.properties['name:en'] || f.properties.name }, ll: { lng, lat } };
+  return { layer, fid: f.id ?? f.properties.fid, props: { ...f.properties, name: f.properties.name_en || f.properties['name:en'] || f.properties.name }, ll: { lng, lat }, low: order.findIndex(l => l.id === f.layer.id) < solid };   // low: buildings in 3D are drawn over it
 }
 // A place's details from its tile (for search results and shared links, where nothing is drawn yet)
 async function placeAt(id, fid, lng, lat, row) {
@@ -1126,9 +1160,9 @@ async function surroundings(ll, zoom = 16) {
     const name = h.props.name_en || h.props.name || h.props['name:latin'] || '', cls = String(h.props.class || '');
     if (!seen.has(name + '|' + cls)) { seen.add(name + '|' + cls); parks.push({ name, cls }); }
   }
-  const all = MVT.hits(home, 'building', t).map(h => h.props), parts = all.filter(p => p.hide_3d !== true);   // the outline counts only where none of its parts is
-  const tallest = Math.max(...(parts.length ? parts : all).map(p => p.render_height || NO_HEIGHT));
-  return { hazards: Object.keys(HAZARDS).filter(k => k in near).map(k => ({ kind: k, m: near[k] })), parks, building: tallest > 0 ? { height: tallest } : null };
+  const B = await buildingTile(t.x, t.y, home).catch(() => null), at = L => (B ? MVT.hitsIn(L(B), t).map(h => h.props) : []), max = a => Math.max(0, ...a);   // the warnings don't hang on it
+  const parts = at(b => b), part = max(parts.map(p => p.render_height)), tallest = max([...parts, ...at(b => b.outlines)].map(p => p.part?.whole || p.render_height));
+  return { hazards: Object.keys(HAZARDS).filter(k => k in near).map(k => ({ kind: k, m: near[k] })), parks, building: tallest > 0 ? { height: tallest, part: part || tallest } : null };
 }
 function warnHTML() {
   return (here?.env?.hazards || []).map(({ kind, m }) => `<div class="warn" role="note"><b>⚠ ${esc(HAZARDS[kind][0])}</b>
@@ -2114,7 +2148,7 @@ async function openTrackFile(file) {
 // An area belongs to one data build (?v= in the border file URLs), so after a new build it needs updating.
 const AREA_LIMIT = { tiles: 3000, mb: 50 };
 const LIBS = ['https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css',
-  'https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js', CONTOURS_JS, 'https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js'];
+  'https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js', CONTOURS_JS, RTL_JS];
 // label fonts: Latin, Greek, Cyrillic, Arabic, the Indian scripts, Thai and punctuation (256 characters a file)
 const GLYPH_RANGES = ['0-255', '256-511', '512-767', '768-1023', '1024-1279', '1536-1791', '2304-2559', '2560-2815', '2816-3071', '3072-3327', '3328-3583', '3584-3839', '8192-8447'];
 const rangeKey = (url, a, b) => `${url}${url.includes('?') ? '&' : '?'}bm-range=${a}-${b}`;     // as in sw.js

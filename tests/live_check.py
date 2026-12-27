@@ -13,11 +13,11 @@ CAPTURE = """Object.defineProperty(window, 'maplibregl', { configurable: true, g
   Object.defineProperty(window, 'maplibregl', { value: v, writable: true }); } })"""
 # name, zoom/lat/lng/bearing/tilt, map views switched on, roads
 PLACES = [
-    ("nandi-hills", "13.2/13.3702/77.6835/20/66", [], "plain"), ("everest", "11.6/27.9881/86.925/25/68", [], "plain"), ("grand-canyon", "12.4/36.093/-112.115/-20/66", [], "plain"),
-    ("burj-khalifa", "15.4/25.1965/55.2745/30/62", [], "plain"), ("manhattan", "15/40.7525/-73.9815/30/62", [], "plain"), ("lower-parel-mumbai", "15.3/18.9995/72.826/20/62", [], "plain"),
+    ("nandi-hills", "13.2/13.3702/77.6835/20/66", [], "plain"), ("everest", "11.6/27.9881/86.925/25/68", [], "plain"), ("grand-canyon", "12.2/36.13/-112.11/-20/55", [], "plain"),
+    ("burj-khalifa", "14.8/25.2017/55.2773/30/62", [], "plain"), ("manhattan", "15/40.7525/-73.9815/30/62", [], "plain"), ("lower-parel-mumbai", "15.3/18.9995/72.826/20/62", [], "plain"),
     ("bengaluru-ub-city", "16/12.9719/77.5962/20/60", [], "plain"), ("india-3d", "4.2/22.5/79.5/0/50", [], "plain"), ("nandi-hills-flat", "12/13.3702/77.6835", ["terrain"], "plain"),
     ("jog-falls-rivers", "11.5/14.2294/74.8125", ["water"], "plain"), ("mullayanagiri-trails", "12.5/13.3912/75.7214", ["hike"], "plain"), ("hampi-sights", "13/15.335/76.46", ["sights"], "plain"),
-    ("bengaluru-roads-hidden", "13/12.9716/77.5946", [], "none"),
+    ("bengaluru-roads-hidden", "13/12.9716/77.5946", [], "none"), ("dubai-names", "12.5/25.21/55.29", [], "plain"), ("srinagar-names", "11/34.08/74.8", [], "plain"),   # names in Arabic script
 ]
 CALM = """tilted => new Promise(done => { const t0 = Date.now(); let calm = 0; const look = () => {
     const m = window.__map, ok = m && m.isStyleLoaded() && m.areTilesLoaded() && !m.isMoving() && (!tilted || (m.getLayer('land') && !/Loading/.test(document.querySelector('#legend').textContent)));
@@ -47,7 +47,7 @@ async def main(site, out):
         for name, at, views, roads in PLACES:
             ctx = await b.new_context(viewport={"width": 400, "height": 860}, has_touch=True, is_mobile=True, device_scale_factor=1)
             await ctx.add_init_script(CAPTURE); await ctx.add_init_script(f"localStorage.setItem('bm.views', {json.dumps(json.dumps(views))}); localStorage.setItem('bm.roads', {json.dumps(json.dumps(roads))})")
-            pg = await ctx.new_page(); errors = []; pg.on("pageerror", lambda e: errors.append(str(e)[:200]))
+            pg = await ctx.new_page(); errors = []; pg.on("pageerror", lambda e: errors.append(((e.stack or "") or str(e))[:400]))
             try:
                 await pg.goto(f"{site}?live={int(time.time())}#map={at}", timeout=60000)
                 await pg.wait_for_function("window.__map", timeout=60000)

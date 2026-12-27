@@ -3,7 +3,7 @@
 import asyncio, re, subprocess, sys, time
 from playwright.async_api import async_playwright
 import test_app as A
-from make_osm_sample import HEIGHTS, spot
+from make_osm_sample import HEIGHTS, behind, spot
 from test_app import ROOT, OUT, check, pixels, routes
 
 PORT = A.PORT = 8799
@@ -49,6 +49,7 @@ async def main():
                 t = await text("#legend"); check(pitch > 55 and "900 m" in t and "1,500 m" in t, f"3D tilts the map and the legend gives the land on screen: {pitch:.0f}°, {t!r}")
                 check(ex == 2 and "stretched 2×" in t, f"hills are stretched while zoomed out, and the legend says so: {ex}")
                 check(pixels(im, LAND_HIGH, 40) > 3000 and pixels(im, LAND_MID, 40) > 3000, f"the land runs through the colours up to the top of the hill: {pixels(im, LAND_HIGH, 40)}, {pixels(im, LAND_MID, 40)}")
+                names = await pg.evaluate("__map.queryRenderedFeatures({ layers: ['v_peak_name'] }).map(f => f.properties.ele)"); check(names == [1478], f"where the names of two peaks overlap, the higher one keeps its name: {names}")
                 check("1,500 m" in await text("#hint"), f"the chip gives the height of the middle of the map: {await text('#hint')!r}")
                 await pg.click("#tiltBtn"); await rest(False); await pg.wait_for_timeout(800); z, pitch, _, ex = await cam()
                 check(pitch == 0 and ex == 0 and await pg.is_hidden("#legend") and await pg.evaluate("!__map.getLayer('land')"), f"pressed again: flat, no terrain, no legend: {pitch}")
@@ -85,6 +86,29 @@ async def main():
                     await pg.wait_for_timeout(300); await tap(*f); t = await text()
                     check("Height not known yet" in t and not t.startswith("Building"), f"{town}: a building without a height says so, under the place's name: {t[:60]!r}")
                     await pg.click("#sheetClose")
+
+                # a landmark mapped in parts (a 60 m block, a thin tower on it up to 100 m) is one building: one tag, and one height wherever it is tapped
+                lng, lat = spot("plain", 1, 6); await pg.goto(url("parts", f"map=16/{lat + 0.0004:.5f}/{lng:.5f}/20/60")); await pg.wait_for_function("window.__map?.loaded()", timeout=40000); await rest()
+                near = await pg.evaluate(f"(() => {{ const p = __map.project([{lng}, {lat}]); return [...document.querySelectorAll('#roofs span:not([hidden])')].map(e => [e.textContent, e.getBoundingClientRect()]).filter(([, r]) => Math.abs(r.x + r.width / 2 - p.x) < 45 && r.y < p.y && r.y > p.y - 160).map(([t]) => t); }})()")
+                check(near == ["100 m"], f"a building mapped in parts has one tag, with its full height: {near}")
+                at = lambda lo, la: pg.evaluate(f"(() => {{ const p = __map.project([{lo}, {la}]); return [p.x, p.y]; }})()")
+                await tap(*await at(lng, lat)); t = await text(); check(t.startswith("Building, 60 m here, 100 m at its highest") and "60 m here, 100 m at its highest" in t[60:], f"a tap on its lower part: {t[:60]!r}")
+                await pg.click("#sheetClose"); await pg.wait_for_timeout(300); await tap(*await at(lng - 57 / 108450, lat - 20 / 110600)); t = await text(); check(t.startswith("Building, about 25 m tall"), f"a neighbour that wraps around it is a building of its own: {t[:40]!r}")
+                await pg.goto(url("parts2", f"map=16/{lat}/{lng}&at={lat + 0.00018:.5f},{lng:.5f}")); await pg.wait_for_function("/Building/.test(document.querySelector('#elevRow')?.textContent)", timeout=30000); t = await text()
+                check("60 m here, 100 m at its highest" in t, "the same on the flat map")
+                # two towers on one podium: a tag for each, and a tap gives the tower and the highest
+                lng, lat = spot("plain", 4, 7); await pg.goto(url("twin", f"map=16.4/{lat + 0.0003:.5f}/{lng:.5f}/0/60")); await pg.wait_for_function("window.__map?.loaded()", timeout=40000); await rest()
+                tags = [await e.inner_text() for e in await pg.query_selector_all("#roofs span:not([hidden])")]; check(tags.count("90 m") == 1 and tags.count("70 m") == 1 and "12 m" not in tags, f"both towers of a pair have their tag, the podium has none: {tags}")
+                f = await at(lng + 50 / 108450, lat); await tap(f[0], f[1] - 40); t = await text(); check(t.startswith("Building, 70 m here, 90 m at its highest"), f"a tap on the lower tower, 45 m up: {t[:60]!r}")
+                await pg.click("#sheetClose"); await rest(); await tap(*await at(lng + 50 / 108450, lat)); t = await text(); check(t.startswith("Building, 12 m here, 90 m at its highest"), f"and on the podium below it: {t[:60]!r}"); await pg.click("#sheetClose")
+                # icons the towers hide are not meant by a tap; icons on open ground are
+                async def withpoi(r): await r.fulfill(json={**A.STREETS, "layers": A.STREETS["layers"] + [{"id": "poi_r1", "type": "symbol", "source": "openmaptiles", "source-layer": "poi", "layout": {"text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-allow-overlap": True}}]})
+                await pg.route("https://tiles.openfreemap.org/styles/**", withpoi); lng, lat = spot("plain", 3, 3)
+                await pg.goto("about:blank"); await pg.goto(url("icons", f"map=15.6/{lat - 0.0005:.5f}/{lng:.5f}/20/60")); await pg.wait_for_function("window.__map?.loaded()", timeout=40000); await rest()
+                for (lo, la), up, what, title in ((behind(spot("plain", 3, 3), 150), 0, "a car park behind the 330 m tower", "Building, about 330 m tall"), (spot("plain", -1.5, 1.5), 0, "a cafe on open ground", "Open Ground Cafe"), (behind(spot("plain", 3, 3), -45), 12, "the wall, 12 px over the cafe in front of it", "Corner Cafe")):
+                    f = await pg.evaluate(f"(() => {{ const p = __map.project([{lo}, {la}]); return [p.x, p.y, __map.queryRenderedFeatures([p.x, p.y], {{ layers: ['poi_r1'] }}).length]; }})()")
+                    await tap(f[0], f[1] - up); got = await text("#sheet .sh-title"); check(f[2] > 0 and got == title, f"a tap on {what}: {got!r}"); await pg.click("#sheetClose"); await pg.wait_for_timeout(300)
+                await pg.unroute("https://tiles.openfreemap.org/styles/**", withpoi)
 
             async def settings():
                 # the settings: stretch, colours, places to see; what they show is where the map goes
@@ -134,6 +158,7 @@ async def main():
                 await pg.click("#tiltBtn"); await pg.wait_for_timeout(300); check(await pg.get_attribute("#tiltBtn", "aria-pressed") == "true" and await pg.is_visible("#legend"), "the button answers at once, contour lines or not")
                 await pg.wait_for_function("__map.getPitch() > 55", timeout=20000); check(not await pg.evaluate("!!__map.getSource('contours')"), "and the map tilts before the contour lines are there, while you are being followed")
                 await pg.wait_for_function("!!__map.getSource('contours')", timeout=20000); await rest()
+                states = await pg.evaluate("Object.values(__map.style.sourceCaches.dem3d._tiles).map(t => t.state)"); check(states and set(states) == {"loaded"}, f"the height tiles count as loaded after the style has changed (else the map is never ready): {states}")
                 await pg.evaluate("__map.jumpTo({bearing: 80})"); await pg.click("#tiltBtn"); await pg.wait_for_timeout(6000); f = await pg.evaluate("[__map.getPitch(), __map.getBearing(), __map.getMaxPitch()]")
                 check(f == [0, 0, 0], f"3D off while moving: flat and north up: {f}")
                 await pg.click("#tiltBtn"); await pg.wait_for_timeout(500); await pg.click("#tiltBtn"); await pg.wait_for_timeout(300); await pg.click("#tiltBtn"); await pg.wait_for_timeout(7000); z, pitch, _, ex = await cam(); check(pitch > 55 and ex >= 1, f"on, off, on again quickly: tilted: {pitch:.0f}°")
@@ -193,6 +218,11 @@ async def main():
                 await pg.click("#tiltBtn"); await rest(); await pg.click("#tiltBtn"); await pg.wait_for_timeout(1500); await rest(); check((await cam())[1] == 0 and await pg.is_visible("#legend"), "leaving 3D keeps the land heights that were on before")
                 await pg.click("#layersBtn"); await pg.check("input[name=base][value=satellite]"); await pg.click("#layersBtn"); await rest(); check("to 1,500 m" in await text("#legend"), f"over satellite pictures: numbers instead of colours: {await text('#legend')!r}")
                 await pg.click("#layersBtn"); await pg.check("input[name=base][value=streets]"); await pg.uncheck('[data-view="terrain"]'); await pg.click("#layersBtn"); await rest(False); check(await pg.is_hidden("#legend"), "the legend goes with the last height view")
+                # names in Arabic, Urdu, Hebrew …: the add-on that shapes them loads when the first one comes (a version the library can't load hides them, and other names with them)
+                await pg.evaluate("() => { __map.addSource('ar', { type: 'geojson', data: { type: 'Point', coordinates: __map.getCenter().toArray() } }); __map.addLayer({ id: 'ar', type: 'symbol', source: 'ar', layout: { 'text-field': 'دبي', 'text-font': ['Noto Sans Regular'], 'text-allow-overlap': true } }); }")
+                try: await pg.wait_for_function("maplibregl.getRTLTextPluginStatus() === 'loaded' && __map.queryRenderedFeatures({ layers: ['ar'] }).length === 1", timeout=15000)
+                except Exception: pass
+                rtl = await pg.evaluate("[maplibregl.getRTLTextPluginStatus(), __map.queryRenderedFeatures({ layers: ['ar'] }).length]"); check(rtl == ["loaded", 1], f"a name in Arabic is drawn: {rtl}")
                 # flat map: a tap on a tall building says how tall; at sea there is no land to colour
                 lo, la = spot("plain", 3, 3); await pg.goto(url("d", f"map=16/{la}/{lo}&at={la:.5f},{lo:.5f}")); await pg.wait_for_function("/Building/.test(document.querySelector('#elevRow')?.textContent) && /sea level/.test(document.querySelector('#elevRow').textContent)", timeout=30000)
                 t = await text(); check("About 330 m tall" in t and "floors" not in t and not t.startswith("Building"), f"flat map: the building's height below the place's rows: {t[t.find('Height'):][:140]!r}")
