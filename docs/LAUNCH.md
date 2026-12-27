@@ -1,6 +1,6 @@
 # Going live: plan
 
-The app is already public at https://ganeshbasavarajappa.github.io/boundary-maps/. "Going live" means it holds up when many people use it, and they can find it, trust it and report problems.
+The app is already public at https://ganeshbasavarajappa.github.io/allplace-maps/. "Going live" means it holds up when many people use it, and they can find it, trust it and report problems.
 
 ## What limits it today
 | Limit | Today | Effect |

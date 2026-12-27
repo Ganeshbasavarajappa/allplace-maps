@@ -258,3 +258,35 @@ ul.near,#panel ul.near{list-style:none;margin:6px 0 0;padding:0}
 .answers .right{background:#15803d;border-color:#15803d;color:#fff}.answers .wrong{background:#b91c1c;border-color:#b91c1c;color:#fff}
 #panel.half{max-height:max(130px,min(46vh,100vh - var(--tabs) - var(--safe) - var(--top)))}
 .half .chips{flex-wrap:nowrap;overflow-x:auto;margin:0 -18px 6px;padding:0 18px 4px;scrollbar-width:none}.half .chips button{flex:none}.half .chips::-webkit-scrollbar{display:none}
+
+/* heights: the 3D button, the legend, the tags on the roofs */
+#fabs{pointer-events:none}#fabs>*{pointer-events:auto}   /* the gaps, and the space of a hidden button, belong to what lies below */
+#tiltBtn{font-weight:800;font-size:15px;color:var(--ink)}
+#tiltBtn.on{background:var(--accent);color:var(--on)}
+body.tallcard #tiltBtn{visibility:hidden}   /* a tall card reaches up to it, and its close button is there */
+body.tilted #toast{bottom:calc(var(--tabs) + var(--safe) + 200px)}   /* above the legend */
+#legend{position:fixed;z-index:3;left:10px;bottom:calc(var(--tabs) + var(--safe) + 38px);width:206px;border:0;border-radius:14px;background:var(--bg);color:var(--ink);box-shadow:var(--shadow);padding:8px 12px 9px;text-align:left;display:flex;flex-direction:column;gap:3px;font-size:12px;line-height:1.3;touch-action:pan-x pan-y}
+.lg-t{color:var(--muted)}
+.lg-t:not(:first-child){margin-top:3px}
+.lg-bar{height:11px;border-radius:4px}
+.lg-n{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}.lg-n b{font-weight:600}
+.lg-steps{display:flex;gap:2px;font-variant-numeric:tabular-nums}
+.lg-steps i{flex:1;font-style:normal;font-weight:600;height:29px;padding-top:13px;background:linear-gradient(var(--c),var(--c)) 0 0/100% 11px no-repeat}
+.lg-dot{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px;margin-right:6px}
+body.tilted #map{background:linear-gradient(#9cc9ef,#e4eef7 24%)}   /* haze beyond the farthest land that is drawn */
+.hold{min-height:77px;display:flex;align-items:center;color:var(--muted);font-size:12.5px;border-bottom:1px solid var(--line)}
+#roofs{position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden}
+#roofs span{position:absolute;left:0;top:0;background:rgba(255,255,255,.94);color:#2b186e;font-size:12px;font-weight:700;line-height:1;padding:4px 7px;border-radius:9px;box-shadow:0 1px 4px rgba(15,23,42,.35);white-space:nowrap;will-change:transform}
+#roofs span::after{content:"";position:absolute;left:50%;top:100%;margin-left:-4px;border:4px solid transparent;border-bottom:0;border-top-color:rgba(255,255,255,.94)}
+.seg{display:flex;align-items:center;gap:6px;margin:6px 0 2px;font-size:15px}
+.seg span{margin-right:auto}
+.seg button{border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:12px;min-width:46px;min-height:40px;padding:4px 10px;font-size:14px}
+.seg button[aria-pressed=true]{background:var(--tint);border-color:var(--accent);color:var(--accent);font-weight:600}
+.chips.see button::before{display:none}
+@media (min-width:760px),(orientation:landscape) and (max-height:480px){
+  #legend{left:calc(var(--rail) + 12px);bottom:34px}
+  body #tiltBtn{visibility:visible!important}   /* cards are on the left here */
+  body.tilted #toast{bottom:16px;left:calc(50vw + var(--rail)/2 + 75px);max-width:calc(100vw - var(--rail) - 300px)}   /* beside the legend: a phone held sideways has no room above it */
+}
+@media (min-width:760px){.shrunk #tiltBtn{font-size:28px}.shrunk #legend{zoom:1.8;left:96px}
+  .shrunk #toast{font-size:26px;padding:16px 30px;border-radius:40px}.shrunk body.tilted #toast{bottom:430px;left:50%;max-width:80vw}}

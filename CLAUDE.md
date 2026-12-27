@@ -28,6 +28,7 @@ web/guides.js              permission rules and official links for treks and pil
 web/sw.js, manifest.json  PWA; sw.js also serves saved offline areas
 tests/                    offline browser tests (Playwright) and synthetic sample data
 .github/workflows/build-and-deploy.yml   build data (cached between runs) and deploy to GitHub Pages
+.github/workflows/live-check.yml         pictures of the live site after each deploy
 ```
 Generated output (`build/`, `web/tiles`, `web/search`, `web/shapes`, `web/build.json`, `web/layers.json`, `web/fonts`, `web/icons/*.png`) is git-ignored and built in CI.
 
@@ -42,10 +43,11 @@ python pipeline/serve.py                   # http://localhost:8000
 
 ## How to check your work
 - **CI result:** every workflow run force-pushes `report.md`, `log-tail.txt`, `sizes.txt` and `RUN.txt` to the **`build-reports`** branch (job `report`). Read them after pushing. That is the quickest way to see what CI did.
+- **Live pictures:** after each deploy the workflow `live-check.yml` opens the published site with the real map data (`tests/live_check.py`) and force-pushes screenshots and `report.txt` to the **`live-check`** branch. The local tests use synthetic tiles, so look there for real buildings, hills and labels.
 - **Data cache:** builds are cached under `data-<hash of build.py/requirements/layers.json>-<month>-<options>-<run id>`; pushes that only touch the app reuse the newest one. Run the workflow manually with *rebuild* to force fresh data.
 - **App:** test at phone width (~400px): tap → sheet lists every layer and the height; search "kolar" → district outlined; search "560001" → PIN area; deep link `#map=11/12.97/77.59&at=12.97,77.59` opens the sheet; `&at=9.95,76.10` → "Territorial sea of India" with sea depth; Layers → Map views → roads/rail/water/terrain/3D; KML download opens in Google Earth.
 - **Location codes:** `python tests/test_geocodes.py` checks `web/geocodes.js` against openlocationcode, utm and mgrs on ~4,000 points, plus India Post's Dak Bhawan DIGIPIN example.
-- **Browser tests:** `python tests/test_places.py` (search, places, nearby, location, countries, roads; ~2 min) and `python tests/test_app.py` (setup at the top of the file; `tests/make_places_sample.py` stands in for Overture stations and GeoNames postal codes). It replaces OpenFreeMap, Mapterhorn, AWS and unpkg with synthetic data, so it runs without network access; `tests/make_sea_sample.py` lets `build.py --only sea` run offline too.
+- **Browser tests:** `python tests/test_places.py` (search, places, nearby, location, countries, roads; ~2 min) `python tests/test_heights.py` (land colours, 3D, buildings; ~12 min, or name parts: `button buildings settings camera hands flat screens`) and `python tests/test_app.py` (setup at the top of the file; `tests/make_places_sample.py` stands in for Overture stations and GeoNames postal codes). It replaces OpenFreeMap, Mapterhorn, AWS and unpkg with synthetic data, so it runs without network access; `tests/make_sea_sample.py` lets `build.py --only sea` run offline too.
 - Bump the `?v=` cache key? Not needed: the app appends `build.json`'s `built` timestamp to data URLs.
 
 ## Conventions
@@ -62,6 +64,12 @@ python pipeline/serve.py                   # http://localhost:8000
 - Tapped or found shops, hotels, bus stops and peaks of the street map are `poi.layer === 'osm'`: no fid, no `poi=` link. `findNear()` (Nearby tab) and `nearNamed()` (search from zoom 12) read z14 tiles through `poiTile()`.
 - `fillPlan()` fills `#planBox`: what lies on a tapped river, or nearest station / airport, permits (`permitHTML`, `web/guides.js`) and similar places near a spot.
 - Roads: `roads` = none | plain | big (setting, not a view in the list); `big` switches on the `roads` view, `none` hides the base map's own `transportation*` layers.
+- Heights (section "heights" in app.js): views `terrain` (land colours, shading, contours) and `3d` (tilt, raised hills, `v_buildings`). `tilt()` lets 3D bring `terrain` along and take it away again; 3D is never stored, only linked (a tilt in `map=`). `relief()` = either is on.
+  - Colours: the raster source `land` uses the protocol `land://lo/hi/z/x/y` (`landTile()`), drawn from `landGrid()` (elevation tiles as 256 × 256 heights, an LRU also used for the legend's numbers and the height in `#hint`). `setScale()` moves lo–hi with the land on screen. MapLibre 4.7 has no colour-relief layer.
+  - `camera()`, `groundAt()`, `onScreen()`, `sight()` do the camera geometry themselves (field of view 36.87°): MapLibre's `queryRenderedFeatures` ignores the terrain under extruded buildings, and `unproject` reads back from the GPU. `buildingAlong()` follows a line of sight through the zoom-14 `building` polygons; taps and the roof tags (`tagRoofs()`, hidden roofs get none) use it.
+  - Change the stretch on `map.terrain.exaggeration`, not with a second `setTerrain()`: MapLibre 4.7 would leave the old render textures in the graphics memory. `lean()` / `flatten()` / `leanOn()` do the tilting, so that a live position (`goMe()`) or another movement meanwhile doesn't stop it halfway. `keepGround()` repairs three faults of 4.7.1's camera over raised hills (described there; without it the map can stop answering in places as high as Leh); it uses private names of the library, so check it when changing the version. Change the stretch on `moveend`, never on `zoomend`: the library still counts with the old heights then.
+  - `render_height` 5 means "not known" (`NO_HEIGHT`). Buildings are never stretched, hills are (`stretch()`: auto by zoom, or 1–3).
+  - The 3D button is hidden while a tall card covers its place on phones; `#fabs` itself takes no taps, only its buttons do.
 - Live location (`me`, `locate()`): watchPosition, quick rough fix first, follows until the map is dragged. SOS keeps its own.
 - Road check (`checkRoute()`, `riskHTML()`): `alongRoute(samples, 20)` on the first 40 tiles; automatic up to 60 km.
 - Layout: `#tabs` (bottom bar; a rail on the left when wide, or low and landscape: `isWide()` reads which from the CSS), `#fabs` (SOS first, location, zoom on desktops), cards `#sheet` and `#panel`, bars `#dirBar`, `#measureBar`, `#yearBar` (their bottom edge is `--bar`). **Tabs, SOS and location must stay visible and uncovered** at any size, browser zoom, page pinch (`pinTabs()`) and "desktop site" on a phone (`.shrunk`); the tests check seven screens. Bars and cards use `touch-action: pan-x pan-y`, so pinching them never zooms the page. `syncUI()` marks the current tab.

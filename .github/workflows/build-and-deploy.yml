@@ -170,7 +170,7 @@ jobs:
           bash pipeline/fetch_fonts.sh
           python3 pipeline/emergency_numbers.py web/emergency.json || echo "::warning::Emergency numbers not updated (SOS falls back to 112)"
           python3 pipeline/spots.py merge || { echo "::error::Places could not be added to the search"; exit 1; }
-          sed -i "s#ganeshbasavarajappa.github.io/boundary-maps/#ganeshbasavarajappa.github.io/${{ github.event.repository.name }}/#g" web/index.html   # links follow the repository's name
+          sed -i -E "s#(ganeshbasavarajappa\.github\.io/)[A-Za-z0-9_.-]+/#\1${GITHUB_REPOSITORY#*/}/#g" web/index.html   # links follow the repository's name
           python3 pipeline/search_index.py web/search || echo "::warning::Sound-alike search index not made (search still works as typed)"
           sudo apt-get install -y -q librsvg2-bin >/dev/null || { sudo apt-get update -q >/dev/null && sudo apt-get install -y -q librsvg2-bin >/dev/null; }
           for s in 192 512; do rsvg-convert -w $s -h $s web/icons/icon.svg -o web/icons/icon-$s.png; done

@@ -53,8 +53,8 @@ def terrarium(z, x, y, size, height, fmt):
     return buf.getvalue()
 
 
-def hill(lat, lng):
-    return 900 + 600 * np.exp(-((lat - 13.37) ** 2 + (lng - 77.68) ** 2) / (2 * 0.04 ** 2))
+def hill(lat, lng):   # a plain at 900 m with a hill of 600 m, and high ground at 3,500 m around Leh
+    return np.where((lat > 33) & (lat < 35.5), 3500, 900 + 600 * np.exp(-((lat - 13.37) ** 2 + (lng - 77.68) ** 2) / (2 * 0.04 ** 2)))
 
 
 def polyline(pts):   # Google's encoded polyline format, as OSRM sends it
@@ -190,8 +190,8 @@ async def main():
             await pg.evaluate("location.hash='#map=12.3/13.37/77.68'")
             await pg.wait_for_timeout(5000)
             await pg.screenshot(path=OUT / "terrain.png")
-            # contour lines are semi-transparent brown: on this test's light background they blend to about (190, 160, 127)
-            check(pixels(OUT / "terrain.png", (190, 160, 127), 45) > 200, "terrain view draws contour lines")
+            check(pixels(OUT / "terrain.png", (117, 81, 72), 40) > 3000, "terrain view colours the land by height")
+            check(await pg.is_visible("#legend") and "1,500 m" in await pg.inner_text("#legend"), "with a legend")
             await pg.click("#layersBtn"); await pg.check('[data-view="3d"]'); await pg.wait_for_timeout(500); await pg.click("#layersBtn")
             await pg.wait_for_timeout(3000)
             check(await pg.locator(".maplibregl-ctrl-compass").count() == 1, "3D shows the compass")

@@ -8,10 +8,34 @@ OUT = Path(__file__).resolve().parent / "fixtures"
 SRC, TILES = OUT / "osm_src", OUT / "osm_tiles"
 
 
-def write(name, feats):
+def write(name, feats, minzoom=0):
     with open(SRC / f"{name}.geojsonl", "w") as f:
         for p, g in feats:
-            f.write(json.dumps({"type": "Feature", "properties": p, "geometry": mapping(g)}) + "\n")
+            f.write(json.dumps({"type": "Feature", "tippecanoe": {"minzoom": minzoom}, "properties": p, "geometry": mapping(g)}) + "\n")
+
+
+# Two small towns with the same buildings, 40 m wide and 100 m apart: on the plain (900 m) and on the slope of the test hill.
+# Heights by row, south to north, and column, west to east; 5 is what the real tiles give a building without a height.
+TOWNS = {"plain": (77.6600, 12.9850), "slope": (77.7000, 13.3450)}
+HEIGHTS = [[8, 5, 15, 5, 30], [5, 45, 5, 60, 5], [12, 5, 120, 5, 20], [5, 210, 5, 330, 5], [25, 5, 10, 5, 6]]
+
+
+def spot(town, row, col):   # the middle of a building
+    lng, lat = TOWNS[town]
+    return lng + col * 100 / 108450, lat + row * 100 / 110600
+
+
+def square(c, m):   # m metres wide
+    dx, dy = m / 2 / 108450, m / 2 / 110600
+    return Polygon([(c[0] - dx, c[1] - dy), (c[0] + dx, c[1] - dy), (c[0] + dx, c[1] + dy), (c[0] - dx, c[1] + dy)])
+
+
+def buildings():
+    out = [({"render_height": h, "render_min_height": 0}, square(spot(t, r, c), 40)) for t in TOWNS for r, row in enumerate(HEIGHTS) for c, h in enumerate(row)]
+    # a landmark drawn in parts: a 60 m block and a thin tower on it up to 100 m; the outline itself is not drawn
+    c = spot("plain", 1, 6)
+    return out + [({"render_height": 100, "render_min_height": 0, "hide_3d": True}, square(c, 60)), ({"render_height": 60, "render_min_height": 0}, square(c, 60)),
+                  ({"render_height": 100, "render_min_height": 60}, square(c, 20))]
 
 
 def main():
@@ -52,9 +76,10 @@ def main():
     write("mountain_peak", [({"class": "peak", "name": "Nandi Hills", "ele": 1478}, Point(77.68, 13.37))])
     park = {"class": "national_park", "name": "Bannerghatta National Park", "name_en": "Bannerghatta National Park"}
     write("park", [(park, Polygon([(77.54, 12.76), (77.62, 12.76), (77.62, 12.84), (77.54, 12.84)])), ({**park, "rank": 1}, Point(77.58, 12.80))])
+    write("building", buildings(), 13)
     shutil.rmtree(TILES, ignore_errors=True)
     cmd = ["tippecanoe", "-q", "-e", str(TILES), "-Z4", "-z14", "--no-tile-compression", "-r1", "--no-feature-limit", "--no-tile-size-limit", "-B0"]
-    for n in ["transportation", "transportation_name", "waterway", "water", "water_name", "poi", "mountain_peak", "park"]:
+    for n in ["transportation", "transportation_name", "waterway", "water", "water_name", "poi", "mountain_peak", "park", "building"]:
         cmd += ["-L", json.dumps({"file": str(SRC / f"{n}.geojsonl"), "layer": n})]
     subprocess.run(cmd, check=True)
     print("tiles in", TILES)

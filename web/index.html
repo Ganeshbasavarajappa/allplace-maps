@@ -6,12 +6,12 @@
 <meta name="theme-color" content="#0f172a">
 <meta name="description" content="Free, open world map: search cities, temples, hills, waterfalls and dams, find hotels and bus stops nearby, get directions that warn about unfinished bridges, and see every border from country to village. Tap anywhere for every jurisdiction, the height, road warnings, protected areas and the spot's Plus Code, UTM/MGRS and DIGIPIN. SOS shows the local emergency numbers.">
 <title>Everyplace Maps — every place, border, river and mountain, one tap away</title>
-<link rel="canonical" href="https://ganeshbasavarajappa.github.io/boundary-maps/">
+<link rel="canonical" href="https://ganeshbasavarajappa.github.io/allplace-maps/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Everyplace Maps: every place, border, river and mountain, one tap away">
 <meta property="og:description" content="Search any place, find what is nearby, get directions, and tap anywhere for its village, district, PIN code and height. Works worldwide, free, no sign-in.">
-<meta property="og:url" content="https://ganeshbasavarajappa.github.io/boundary-maps/">
-<meta property="og:image" content="https://ganeshbasavarajappa.github.io/boundary-maps/icons/share.png">
+<meta property="og:url" content="https://ganeshbasavarajappa.github.io/allplace-maps/">
+<meta property="og:image" content="https://ganeshbasavarajappa.github.io/allplace-maps/icons/share.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -31,9 +31,10 @@
   <ul id="results" role="listbox" hidden></ul>
 </header>
 
-<div id="fabs" role="group" aria-label="Help, location and zoom">
+<div id="fabs" role="group" aria-label="Help, location, 3D and zoom">
   <button class="fab sos" id="helpBtn" aria-label="Get help: your location and the local emergency numbers">SOS</button>
   <button class="fab" id="locateBtn" aria-label="What's at my location" title="My location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7.5"/></svg></button>
+  <button class="fab" id="tiltBtn" aria-pressed="false" aria-label="3D view: hills and buildings with their heights" title="3D: hills and buildings">3D</button>
   <div class="zooms"><button id="zoomIn" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button id="zoomOut" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button></div>
 </div>
 
@@ -46,6 +47,8 @@
 </nav>
 
 <button id="hint" hidden></button>
+<div id="roofs" aria-hidden="true"></div>
+<button id="legend" hidden></button>
 
 <section id="dirBar" hidden aria-label="Directions">
   <div class="d-ends">

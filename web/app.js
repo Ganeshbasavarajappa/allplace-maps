@@ -3,7 +3,7 @@
  * Layer list, colours and zoom ranges: layers.json (copied from config/layers.json by the build). */
 (() => {
 'use strict';
-const REPO = location.hostname.endsWith('.github.io') ? `${location.hostname.split('.')[0]}/${location.pathname.split('/')[1]}` : 'Ganeshbasavarajappa/boundary-maps';   // follows the repository's name
+const REPO = location.hostname.endsWith('.github.io') ? `${location.hostname.split('.')[0]}/${location.pathname.split('/')[1]}` : 'Ganeshbasavarajappa/allplace-maps';   // follows the repository's name
 const STREETS = 'https://tiles.openfreemap.org/styles/liberty';
 // label fonts are served with the app (web/fonts, fetched at build time) so borders never depend on a font server
 const GLYPHS = `${location.origin}${location.pathname.replace(/[^/]*$/, '')}fonts/{fontstack}/{range}.pbf`;
@@ -32,8 +32,8 @@ const VIEWS = [
   { id: 'sights', label: 'Temples, forts and sights' },
   { id: 'nature', label: 'Parks, reserves and forests' },
   { id: 'detail', label: 'Hotels, shops, bus stops and house numbers' },
-  { id: 'terrain', label: 'Terrain and contour lines' },
-  { id: '3d', label: '3D: tilt and turn the map' },
+  { id: 'terrain', label: 'Land heights: colours, hill shading, contour lines' },
+  { id: '3d', label: '3D: hills and buildings' },
   { id: 'history', label: 'Borders in the past (OpenHistoricalMap)' },
 ];
 // named places (pipeline/spots.py): kind -> [label, map view that draws it, icon shape, colour]
@@ -74,7 +74,7 @@ let CFG, BUILD, LAYERS = [], PLACES = [], map, V = '', SV = '';   // data versio
 const BY = {}, PM = {}, HEAD = {};
 let base = store.get('base', 'streets');
 let visible = new Set();
-let views = new Set(store.get('views', []).filter(v => v !== 'history' && (v === 'roads' || VIEWS.some(x => x.id === v))));
+let views = new Set(store.get('views', []).filter(v => v !== 'history' && v !== '3d' && (v === 'roads' || VIEWS.some(x => x.id === v))));
 let nav = null;                // compass, shown in 3D
 let selected = null;           // {id, fid}
 let here = null;               // {ll, hits, title}
@@ -109,6 +109,7 @@ async function init() {
   try { maplibregl.setRTLTextPlugin('https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js', true); } catch { /* already set */ }
   const proto = new pmtiles.Protocol();
   maplibregl.addProtocol('pmtiles', proto.tile);
+  maplibregl.addProtocol('land', landTile);
   for (const L of [...LAYERS, ...PLACES]) for (const key of L.keys) {
     const p = new pmtiles.PMTiles(new URL(`tiles/${key}.pmtiles?v=${V}${key === 'spot' ? `-${BUILD.spots || ''}` : ''}`, location.href).href);
     proto.add(p); PM[key] = p;
@@ -118,29 +119,47 @@ async function init() {
   if (hy >= 1 && hy <= THIS_YEAR) { year = hy; views.add('history'); }
   if (!webglOK()) {   // no map, but search, "what's here" and exports still work
     notice('This browser has WebGL turned off, so the map can’t be drawn. Search and “What’s at my location” still work.');
-    $('#layersBtn').hidden = $('.zooms').hidden = true;
+    $('#layersBtn').hidden = $('#tiltBtn').hidden = $('.zooms').hidden = true;
     bindUI();
     if (views.has('history')) yearBar(true);
     openFromHash(hashParams());
     return;
   }
+  if (+(hashParams().map || '').split('/')[4] > 0) tilt(true);   // a link to a tilted map opens in 3D
   map = new maplibregl.Map({
     container: 'map', style: await buildStyle(false), center: [79.5, 22.5], zoom: innerWidth < 600 ? 3.7 : 4.2, hash: 'map',
-    attributionControl: false, maxPitch: views.has('3d') ? 75 : 0, dragRotate: false, pitchWithRotate: true,
+    attributionControl: false, maxPitch: views.has('3d') ? 75 : 0, dragRotate: views.has('3d'), pitchWithRotate: true,   // a link's direction counts only where turning is allowed
+    transformCameraUpdate: () => ({}),   // changes nothing, but lets a flight go on when 3D is switched on or off on the way
   });
+  keepGround(map);
   for (const m of ['flyTo', 'fitBounds']) { const go = map[m].bind(map); map[m] = (...a) => { letGo(); return go(...a); }; }   // going to a place you picked ends the following of your live location
   map.touchZoomRotate.disableRotation();
   map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="#" data-about>Boundary data sources</a>' }), 'bottom-right');
   map.addControl(new maplibregl.ScaleControl({ maxWidth: 90 }), 'bottom-left');
   map.on('dragstart', letGo);
-  map.on('idle', hint);
+  map.on('idle', () => { settle(); hint(); });
+  map.on('moveend', () => { clearTimeout(settleTimer); settleTimer = setTimeout(settle, 500); });   // idle may not come while a map file is slow
+  map.on('moveend', () => { if (views.has('3d') && map.terrain && stretch() !== stretched) raise(); });   // not on zoomend: the library still counts with the old heights then
+  map.on('render', moveRoofs);
+  map.on('moveend', leanOn);
+  for (const e of ['rotatestart', 'pitchstart']) map.on(e, ev => { if (ev.originalEvent && views.has('3d')) leaning = null; });   // turned by hand: that counts
+  const hands = n => { fingers = n; if (!n) setTimeout(leanOn, 50); };
+  for (const e of ['touchstart', 'touchend', 'touchcancel']) map.on(e, ev => hands(ev.originalEvent.touches.length));
+  map.on('mousedown', () => hands(1)); addEventListener('mouseup', () => { if (fingers) hands(0); });
   map.on('click', e => {
+    if (inSky(e.point)) return;
     if (measuring) return addPoint(e.lngLat);
     clearTimeout(tapTimer);
     if (dir.on) { tapTimer = setTimeout(() => dirTap(e), 280); return; }
     const poi = poiAt(e.point);
     const river = !poi && riverAt(e.point);
-    tapTimer = setTimeout(() => (poi ? showHere(poi.ll, { poi }) : showHere(e.lngLat, { river })), 280);
+    tapTimer = setTimeout(async () => {
+      if (poi) return showHere(poi.ll, { poi });
+      const my = sheetSeq, b = views.has('3d') ? await within(buildingUnder(e.point, e.lngLat).catch(() => null), 1500) : null;   // in 3D: the building under the finger, not the ground behind it
+      if (my !== sheetSeq) return;
+      if (b && b.height !== NO_HEIGHT) return showHere(b.ll, { building: b, poi: { layer: 'osm', fid: 0, props: { class: 'building', name: `Building, ${tallText(b.height)}` }, ll: b.ll } });
+      showHere(b ? b.ll : e.lngLat, { river, building: b });
+    }, 280);
   });
   map.on('styleimagemissing', e => { if (ICON_DRAW[e.id]) map.addImage(e.id, drawIcon(e.id), { pixelRatio: 2 }); });
   map.on('dblclick', () => clearTimeout(tapTimer));
@@ -187,6 +206,7 @@ async function baseStyle() {
   return { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': base === 'satellite' ? '#0b1220' : '#eef1f4' } }] };
 }
 
+let contourWait = null;
 async function buildStyle(waitForContours = true) {
   const s = await baseStyle();
   s.glyphs ||= GLYPHS;
@@ -199,15 +219,24 @@ async function buildStyle(waitForContours = true) {
   let contours = null;
   if (views.has('terrain')) {
     if (waitForContours || contourReady) contours = await contourSource();
-    else contourSource().then(c => { if (c && map && views.has('terrain')) restyle(); });   // don't hold up the first map for it
+    else contourWait ||= contourSource().then(c => { contourWait = null; if (c && map && views.has('terrain')) restyle(); });   // don't hold up the map for it
   }
-  if (views.has('terrain') || views.has('3d')) {
+  if (relief()) {
+    s.sources.land = { type: 'raster', tiles: [landURL()], tileSize: 512, maxzoom: DEM.maxzoom };   // see landTile(): drawn here from the same heights
     s.sources.dem = { type: 'raster-dem', ...DEM, ...(contours ? { tiles: [contours.dem] } : {}) };   // shares the contour tool's tile cache
     s.sources.dem3d = { type: 'raster-dem', ...DEM };   // 3D gets its own source: MapLibre renders that better than one shared with hill shading
   }
   if (contours) s.sources.contours = { type: 'vector', tiles: [contours.url], maxzoom: 15 };
   // map views: hills and water under the roads, highlighted roads and railways above the base map's own, their labels above our borders
   const vl = viewLayers(sat, !!contours);
+  if (relief()) {   // the colours lie under the base map's water and roads; without them (or over photos) the tiles still give the numbers
+    const water = s.layers.findIndex(l => ['water', 'waterway'].includes(l['source-layer']));
+    s.layers.splice(water < 0 ? s.layers.length : water, 0, { id: 'land', type: 'raster', source: 'land', paint: { 'raster-opacity': heights.tint && !sat ? LAND_ALPHA : 0, 'raster-fade-duration': 200 } });
+  }
+  if (views.has('3d')) {
+    s.layers.forEach(l => { if (l.type === 'fill-extrusion') (l.layout ||= {}).visibility = 'none'; });   // ours have their height as colour
+    s.sky = { 'sky-color': '#8fc1ee', 'horizon-color': '#e4eef7', 'fog-color': '#e4eef7', 'sky-horizon-blend': 0.7, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.9 };
+  }
   const firstRoad = s.layers.findIndex(l => ['transportation', 'building', 'aeroway'].includes(l['source-layer']) || l.type === 'symbol');
   s.layers.splice(firstRoad < 0 ? s.layers.length : firstRoad, 0, ...vl.low);
   const lastRoad = s.layers.map(l => l['source-layer']).lastIndexOf('transportation');
@@ -244,6 +273,7 @@ async function buildStyle(waitForContours = true) {
     add(k, { id: 'l_' + k, type: 'circle', source: 's_' + k, 'source-layer': L.id, minzoom: L.minzoom, layout: vis(L),
       paint: { 'circle-radius': 3, 'circle-color': L.color, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1 } });
   });
+  if (views.has('3d')) s.layers.push({ ...buildingLayers(sat), id: 'v_buildings', source: 'openmaptiles' });   // above every border line, below the names
   each(dots, (L, k) => {
     add(k, { id: 'n_' + k, type: 'symbol', source: 's_' + k, 'source-layer': L.id, minzoom: L.labels[0],
       layout: { ...vis(L), 'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': 11, 'text-anchor': 'top', 'text-offset': [0, 0.5] },
@@ -314,17 +344,18 @@ function viewLayers(sat, hasContours) {
       paint: { 'hillshade-exaggeration': 0.5, 'hillshade-shadow-color': '#3f3424', 'hillshade-accent-color': '#3f3424', 'hillshade-highlight-color': '#ffffff' } });
     if (hasContours) {
       lay('low', 'terrain', { id: 'contour', type: 'line', source: 'contours', 'source-layer': 'contours', minzoom: 10,
-        paint: { 'line-color': sat ? 'rgba(255,255,255,.5)' : 'rgba(133,77,14,.5)', 'line-width': ['match', ['get', 'level'], 1, 1.1, 0.55] } });
+        paint: { 'line-color': sat ? 'rgba(255,255,255,.5)' : 'rgba(84,41,8,.5)', 'line-width': ['match', ['get', 'level'], 1, 1.2, 0.55] } });
       lay('low', 'terrain', { id: 'contour_label', type: 'symbol', source: 'contours', 'source-layer': 'contours', minzoom: 11, filter: ['>', ['get', 'level'], 0],
-        layout: { 'symbol-placement': 'line', 'symbol-spacing': 300, 'text-field': ['concat', ['number-format', ['get', 'ele'], {}], ' m'], 'text-font': FONT, 'text-size': 10 },
-        paint: { 'text-color': sat ? '#fff' : '#854d0e', 'text-halo-color': halo, 'text-halo-width': 1.2 } });
+        layout: { 'symbol-placement': 'line', 'symbol-spacing': 260, 'text-field': ['concat', ['number-format', ['get', 'ele'], {}], ' m'], 'text-font': FONT, 'text-size': 11,
+          'text-pitch-alignment': 'viewport' },   // upright in 3D: lying on the slope they can't be read
+        paint: { 'text-color': sat ? '#fff' : '#5b2a08', 'text-halo-color': halo, 'text-halo-width': 1.4 } });
     }
     lay('labels', 'terrain', { id: 'peak', type: 'circle', 'source-layer': 'mountain_peak', minzoom: 9, filter: cls('peak', 'volcano'),
       paint: { 'circle-radius': 3, 'circle-color': '#854d0e', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1 } });
     lay('labels', 'terrain', { id: 'peak_name', type: 'symbol', 'source-layer': 'mountain_peak', minzoom: 9, filter: cls('peak', 'volcano'),
       layout: { 'text-field': ['case', ['has', 'ele'], ['concat', ['coalesce', ['get', 'name'], 'Peak'], '\n', ['number-format', ['get', 'ele'], {}], ' m'], ['coalesce', ['get', 'name'], '']],
-        'text-font': FONT, 'text-size': 11, 'text-anchor': 'top', 'text-offset': [0, 0.5], 'text-max-width': 8 },
-      paint: { 'text-color': sat ? '#fff' : '#713f12', 'text-halo-color': halo, 'text-halo-width': 1.4 } });
+        'text-font': FONT, 'text-size': 12.5, 'text-anchor': 'top', 'text-offset': [0, 0.5], 'text-max-width': 8 },
+      paint: { 'text-color': sat ? '#fff' : '#431407', 'text-halo-color': halo, 'text-halo-width': 2 } });
   }
 
   // water: lakes, reservoirs and tanks (seasonal ones lighter), rivers, canals and streams
@@ -502,8 +533,8 @@ function contourSource() {
 
 // Rebuild the style. Terrain is switched off first: MapLibre 4.7's style diff can't change terrain (it falls back to
 // reloading everything), and apply3D() switches it back on once the elevation source is in the new style.
-async function restyle() {
-  const s = await buildStyle();
+async function restyle(waitForContours = true) {
+  const s = await buildStyle(waitForContours);
   if (!map) return;
   try { map.setTerrain(null); } catch { /* none set */ }
   map.setStyle(s);
@@ -514,26 +545,58 @@ async function restyle() {
 function apply3D() {
   if (!map) return;
   const on = views.has('3d');
+  showTilt();
+  if (!on) { stretched = 0; tagRoofs().catch(() => {}); }
   if (on && !map.getSource('dem3d')) return;   // the style is still loading: style.load calls this again
-  try { map.setTerrain(on ? { source: 'dem3d', exaggeration: 1.4 } : null); } catch (e) { console.warn('terrain', e); }
+  try { on ? raise() : map.setTerrain(null); } catch (e) { console.warn('terrain', e); }
   if (on) {
     map.setMaxPitch(75); map.dragRotate.enable(); map.touchZoomRotate.enableRotation();
     if (!nav) { nav = new maplibregl.NavigationControl({ showZoom: false, visualizePitch: true }); map.addControl(nav, 'bottom-right'); }
-    if (map.getPitch() < 5) map.easeTo({ pitch: 55, duration: 900 });
+    if (map.getPitch() < 5 || leaning?.pitch === 0) lean({ pitch: 60 });   // flat, or just on its way back to flat
   } else {
     if (nav) { map.removeControl(nav); nav = null; }
     map.dragRotate.disable(); map.touchZoomRotate.disableRotation();
-    if (map.getPitch() || map.getBearing()) {
-      map.easeTo({ pitch: 0, bearing: 0, duration: 600 });
-      map.once('moveend', () => { if (!views.has('3d')) map.setMaxPitch(0); });
-    } else map.setMaxPitch(0);
+    flatten();
   }
+}
+function showTilt() {   // the button, the sky and the legend: at once, the map follows when its style is ready
+  const on = views.has('3d'), b = $('#tiltBtn');
+  b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); document.body.classList.toggle('tilted', on);
+  drawLegend();
+}
+// Turning to a tilt: finished also when something else moves the map meanwhile (a new live position, a search result)
+let leaning = null, leanTries = 0, fingers = 0;   // {pitch, bearing?} while on the way; fingers (or a mouse button) down
+function lean(v) { leaning = v; leanTries = 0; if (!map.isMoving() && !fingers) map.easeTo({ ...v, duration: 800 }); }   // else at the end of that movement
+function leanOn() {   // at the end of every movement
+  if (!leaning || map.isMoving() || fingers) return;   // never out of someone's hands: the last finger up calls this again
+  const there = Math.abs(map.getPitch() - leaning.pitch) < 1 && !(leaning.bearing === 0 && map.getBearing());
+  if (!there && leanTries++ < 5) return void setTimeout(() => { if (leaning && !map.isMoving() && !fingers) map.easeTo({ ...leaning, duration: 500 }); });
+  leaning = null;
+  if (!views.has('3d')) { if (!there) map.jumpTo({ pitch: 0, bearing: 0 }); map.setMaxPitch(0); }
+}
+function flatten() {   // flat again and facing north: there is no compass any more
+  if (map.getPitch() || map.getBearing()) lean({ pitch: 0, bearing: 0 });
+  else { leaning = null; map.setMaxPitch(0); }
+}
+// 3D brings the land heights with it, and takes them away again if they were not on before
+function tilt(on) {
+  on ? views.add('3d') : views.delete('3d');
+  if (on && !views.has('terrain')) { views.add('terrain'); heights.hillsBy3d = true; }
+  else if (!on && heights.hillsBy3d) { views.delete('terrain'); heights.hillsBy3d = false; }
+}
+let settleTimer = null, soonTimer = null;
+function soon() { soonTimer ||= setTimeout(() => { soonTimer = null; if (map && !map.isMoving()) { settle(); hint(); } }, 300); }   // elevation has arrived: show it without waiting for the other map files
+function settle() {   // the map has come to rest: the colour scale, its numbers and the roof tags follow what is on screen
+  clearTimeout(settleTimer);
+  if (!relief()) return;
+  setScale();
+  tagRoofs().catch(e => console.warn('roof tags', e));
 }
 
 async function setView(id, on) {
-  on ? views.add(id) : views.delete(id);
-  if (id === '3d' && on) views.add('terrain');    // tilting is most useful with the hills shaded
-  store.set('views', [...views].filter(v => v !== 'history'));   // the past is not kept for the next visit: a link (y=) is
+  if (id === '3d') tilt(on); else on ? views.add(id) : views.delete(id);
+  if (id === 'terrain') heights.hillsBy3d = false;   // chosen by hand now
+  store.set('views', [...views].filter(v => v !== 'history' && v !== '3d' && !(v === 'terrain' && heights.hillsBy3d)));   // the past and 3D are not kept for the next visit: a link to them is
   if (id === 'history') {   // the year bar and the sheet follow, map or not
     if (on && measuring) setMeasure(false);
     if (on && dir.on) setDir(false);
@@ -544,11 +607,317 @@ async function setView(id, on) {
   if (id === 'history') {
     await restyle();   // a different set of borders
   } else if (id === 'terrain' || id === '3d') {
-    await restyle();
-    if (on && map.getZoom() < 9) toast(id === '3d' ? 'Zoom in on hills to see them in 3D' : 'Zoom in to see contour lines and heights');
+    showTilt();
+    await restyle(false);
+    if (on !== views.has(id)) return;   // pressed again meanwhile
+    if (!relief()) grids.clear();
+    const z = map.getZoom();
+    if (on && id === '3d') toast(z < 9 ? 'Zoom in on hills or a town to see them rise' : z < BUILDINGS_FROM ? 'Zoom in to a town to see its buildings' : matchMedia('(pointer: coarse)').matches ? 'Two fingers: twist to turn, slide up or down to tilt' : 'Drag with the right mouse button to turn and tilt', 4500);
+    else if (on && z < 9) toast('Zoom in to see contour lines');
   } else {
     for (const l of map.getStyle()?.layers || []) if (l.metadata?.['bm:view'] === id) map.setLayoutProperty(l.id, 'visibility', on ? 'visible' : 'none');
   }
+}
+
+/* ------------------------------------------------------------------ heights: land in colours, hills and buildings in 3D */
+// The terrain view colours the land by height, shades the hills and draws contour lines; the 3D view (the 3D button) tilts the
+// map, raises the hills and stands the buildings up in the colour of their height. The legend explains both and opens the settings.
+const RAMP = ['#eef7dc', '#cbe09b', '#d9c06a', '#ca9748', '#a96a37', '#7e4327', '#4c211a'];   // low to high; every step is darker, so it also reads without telling green from brown
+const LAND_ALPHA = 0.78;
+const TALL = [[0, '#b9acf4'], [10, '#9d8bee'], [25, '#8068e7'], [50, '#6448da'], [100, '#4a30ad'], [200, '#2b186e']];   // buildings: from this many metres, this colour
+const NOT_KNOWN = '#bcc3cc';
+const NO_HEIGHT = 5;        // the street map's tiles give a building without a height or number of floors exactly 5 m
+const BUILDINGS_FROM = 14;  // zoom from which the tiles have building heights
+const heights = { lo: 0, hi: 0, min: null, max: null, tint: store.get('tint', true), stretch: 'auto', hillsBy3d: false, failed: false };   // lo–hi: the colour scale; min, max: what is on screen
+const relief = () => views.has('terrain') || views.has('3d');
+const metres = m => `${(Math.round(m) + 0).toLocaleString('en-IN')} m`;   // + 0: no "-0"
+
+// Elevation tiles as grids of 256 × 256 heights: the colours, the numbers in the legend and the height in the chip come from them
+const GRID = 256, grids = new Map();   // 'z/x/y' -> {z, x, y, h: Float32Array once loaded, p: Promise<h>}
+function landGrid(z, x, y) {
+  const k = `${z}/${x}/${y}`, old = grids.get(k);
+  if (old) { grids.delete(k); grids.set(k, old); return old.p; }   // used again: the last to go
+  const g = { z, x, y, h: null };
+  g.p = (async () => {
+    const r = await fetch(DEM.tiles[0].replace('{z}', z).replace('{x}', x).replace('{y}', y));
+    if (r.status === 404 || r.status === 204) return new Float32Array(GRID * GRID);   // no elevation tile there: open sea
+    if (!r.ok) throw new Error(`${r.status} elevation tile`);
+    const img = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), W = img.width, s = W / GRID;
+    let px;
+    if (canvasNoisy()) {
+      if (typeof VideoFrame === 'undefined') throw new Error('no exact pixel reads in this browser');
+      px = await readFrame(img, 0, 0, W, W);
+    } else {
+      const c = Object.assign(document.createElement('canvas'), { width: W, height: W }).getContext('2d', { willReadFrequently: true });
+      c.drawImage(img, 0, 0);
+      px = c.getImageData(0, 0, W, W).data;
+    }
+    const h = new Float32Array(GRID * GRID);
+    for (let j = 0, n = 0; j < GRID; j++) for (let i = 0; i < GRID; i++, n++) { const o = (Math.floor(j * s) * W + Math.floor(i * s)) * 4; h[n] = px[o] * 256 + px[o + 1] + px[o + 2] / 256 - 32768; }
+    return h;
+  })();
+  g.p.then(h => { g.h = h; heights.failed = false; soon(); }, () => { grids.delete(k); heights.failed = true; soon(); });
+  grids.set(k, g);
+  if (grids.size > Math.max(48, innerWidth * innerHeight / 60000)) grids.delete(grids.keys().next().value);
+  return g.p;
+}
+function heightNow(ll) {   // height of the land from the grids already here: no download; null when none covers the spot
+  for (let z = Math.min(DEM.maxzoom, Math.round(map.getZoom())), i = 0; z >= 0 && i < 5; z--, i++) {
+    const t = MVT.tileAt(((ll.lng + 540) % 360) - 180, ll.lat, z), h = grids.get(`${z}/${t.x}/${t.y}`)?.h;
+    if (h) return h[Math.min(GRID - 1, Math.floor(t.fy * GRID)) * GRID + Math.min(GRID - 1, Math.floor(t.fx * GRID))];
+  }
+  return null;
+}
+const rgbOf = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const landRGB = Array.from({ length: 256 }, (_, i) => {
+  const x = i / 255 * (RAMP.length - 1), k = Math.min(RAMP.length - 2, Math.floor(x)), a = rgbOf(RAMP[k]), b = rgbOf(RAMP[k + 1]);
+  return a.map((v, c) => Math.round(v + (b[c] - v) * (x - k)));
+});
+// The colours are drawn in the browser, tile by tile: "land://<lowest>/<highest>/z/x/y"
+async function landTile({ url }) {
+  const [lo, hi, z, x, y] = url.slice(7).split('/').map(Number), h = await landGrid(z, x, y), out = new ImageData(GRID, GRID), d = out.data;
+  if (hi > lo) for (let n = 0, o = 0; n < h.length; n++, o += 4) {
+    if (h[n] === 0 || h[n] < -500) continue;   // the sea is exactly 0 in this data: it stays as the base map draws it
+    const c = landRGB[Math.max(0, Math.min(255, Math.round((h[n] - lo) / (hi - lo) * 255)))];
+    d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
+  }
+  return { data: await createImageBitmap(out) };
+}
+const landURL = () => `land://${heights.lo}/${heights.hi}/{z}/{x}/{y}`;
+
+// Where the screen looks at the ground, from the camera alone. The library's own answer reads the terrain back from the
+// graphics card, far too slow for many points. All in pixels at the zoom of the map, from its middle: x east, y north, z up.
+function camera() {
+  const c = map.getContainer(), W = c.clientWidth, H = c.clientHeight, p = map.getPitch() * Math.PI / 180, b = map.getBearing() * Math.PI / 180;
+  return { W, H, D: 1.5 * H, sp: Math.sin(p), cp: Math.cos(p), sb: Math.sin(b), cb: Math.cos(b), p };   // D: distance to the middle of the map, for the library's field of view (36.87°)
+}
+const inSky = pt => { const c = camera(); return (pt.y - c.H / 2) * c.sp + c.D * c.cp <= 0; };   // a tap above the horizon
+function groundAt(c, px, py) {   // a point above the horizon counts as the ground far away in that direction
+  const dy = Math.max(py - c.H / 2, -c.D * Math.tan(Math.min(1.5, 84 * Math.PI / 180 - c.p))), t = c.D * c.cp / (dy * c.sp + c.D * c.cp);
+  const right = (px - c.W / 2) * t, fwd = c.D * (c.cp * (c.D * c.sp - dy * c.cp) / (c.D * c.cp + dy * c.sp) - c.sp);
+  return [right * c.cb + fwd * c.sb, fwd * c.cb - right * c.sb];
+}
+function onScreen(c, ll, up) {   // the point `up` metres above the ground at ll, on the screen; null behind the camera
+  const M = maplibregl.MercatorCoordinate, world = 512 * 2 ** map.getZoom(), a = M.fromLngLat(ll), o = M.fromLngLat(map.getCenter());
+  const e = (a.x - o.x) * world, n = (o.y - a.y) * world, x = e * c.cb - n * c.sb, y = e * c.sb + n * c.cb;
+  const z = ((map.queryTerrainElevation(ll) ?? 0) + up) * a.meterInMercatorCoordinateUnits() * world;
+  const away = c.D + y * c.sp - z * c.cp;
+  return away > c.D * 0.05 ? { x: c.W / 2 + x * c.D / away, y: c.H / 2 - (y * c.cp + z * c.sp) * c.D / away } : null;
+}
+
+// The colour scale runs from the lowest to the highest land on screen, in round numbers, so that flat places show their
+// rises too. It moves only when the land on screen has clearly left it, not with every small pan.
+function setScale() {
+  const c = camera(), z = Math.min(DEM.maxzoom, Math.round(map.getZoom())), world = 512 * 2 ** map.getZoom(), o = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter().wrap());
+  const q = [[0, 0], [c.W, 0], [c.W, c.H], [0, c.H]].map(([x, y]) => { const g = groundAt(c, x, y); return [o.x + g[0] / world, o.y - g[1] / world]; });
+  const seen = (x, y) => q.every(([ax, ay], i) => { const [bx, by] = q[(i + 1) % 4]; return (bx - ax) * (y - ay) - (by - ay) * (x - ax) >= 0; });
+  let min = Infinity, max = -Infinity;
+  const xs = q.map(p => p[0]), ys = q.map(p => p[1]);
+  for (const g of grids.values()) {
+    if (!g.h || g.z > z || g.z < z - 3) continue;
+    const s = 1 / 2 ** g.z / GRID, w = s * GRID, x0 = g.x * w, y0 = g.y * w;
+    if (x0 > Math.max(...xs) || x0 + w < Math.min(...xs) || y0 > Math.max(...ys) || y0 + w < Math.min(...ys)) continue;
+    for (let j = 1; j < GRID; j += 3) for (let i = 1; i < GRID; i += 3) {
+      const h = g.h[j * GRID + i];
+      if ((h < min || h > max) && h !== 0 && h > -500 && seen(x0 + (i + 0.5) * s, y0 + (j + 0.5) * s)) { min = Math.min(min, h); max = Math.max(max, h); }
+    }
+  }
+  if (min > max) { heights.min = heights.max = null; return drawLegend(); }   // only sea, or nothing loaded yet
+  heights.min = min; heights.max = max;
+  const step = [500, 200, 100, 50, 20, 10].find(s => s <= Math.max(20, max - min) / 8) || 5;
+  const lo = min < 0 && min > -0.2 * step ? 0 : Math.floor(min / step) * step, hi = Math.max(lo + 20, Math.ceil(max / step) * step), slack = (max - min) * 0.03;
+  if (heights.hi > heights.lo && min >= heights.lo - slack && max <= heights.hi + slack && heights.hi - heights.lo <= 1.5 * (hi - lo)) return drawLegend();
+  heights.lo = lo; heights.hi = hi;
+  map.getSource('land')?.setTiles([landURL()]);
+  drawLegend();
+}
+
+// Hills are drawn taller than they are when zoomed out, or they would not show; at street level, next to buildings, true to scale.
+const stretch = () => (heights.stretch !== 'auto' ? heights.stretch : (z => (z < 6 ? 10 : z < 8 ? 6 : z < 10 ? 4 : z < 13.5 ? 2 : 1))(map.getZoom()));
+let stretched = 0;
+// MapLibre 4.7.1 keeps the camera above the ground in the middle of the map, with three faults that show over raised hills:
+// after an animated move it stands on the height of the place it left, until the map is dragged; heights that arrive during a
+// drag count as a climb, which zooms the map or, high up, leaves it dead; and so does ground that is not loaded yet.
+function keepGround(m) {
+  const ready = m._prepareElevation, apply = m._applyUpdatedTransform, T = Object.getPrototypeOf(m.transform), again = T.recalculateZoom;
+  if (!ready || !m._updateElevation || !apply || !again) return;
+  let to = null, k = null, k0 = 0;   // an animated move: where it goes, how far it is now (0 to 1) and at the step before
+  let from = null;   // the middle of the map when a drag began, and the height the camera was given for it
+  const ground = (ll, t) => m.terrain.getElevationForLngLatZoom(ll, t.tileZoom);
+  m._prepareElevation = function (ll) { to = ll; k0 = 0; ready.call(this, ll); };
+  m._updateElevation = v => { k = v; };   // the library asks before the map has made its step: the height comes after it
+  m._applyUpdatedTransform = function (t) {
+    if (k !== null && this.terrain) {
+      if (!to) { this._prepareElevation(t.center); t.elevation = ground(t.center, t); }   // 3D was switched on during the move
+      // The place may come to rest beside the middle (a card covers half the map, a double tap zooms about a finger): once it is on screen, the ground in the middle counts
+      const h = ground(t.project(to).dist(t.project(t.center)) < Math.max(t.width, t.height) ? t.center : to, t);
+      t.elevation = k < 1 ? t.elevation + (h - t.elevation) * (k - k0) / (1 - k0) : h;   // evenly over the rest of the way
+      t.minElevationForCurrentTile = this.terrain.getMinTileElevationForLngLatZoom(t.center, t.tileZoom);
+      k0 = k; from = null;
+    }
+    k = null;
+    apply.call(this, t);
+  };
+  m.on('moveend', () => { to = null; m._elevationFreeze = false; if (m.terrain) m.triggerRepaint(); });
+  m.on('render', () => { if (m.terrain && !m._elevationFreeze) from = { ll: m.getCenter(), h: m.transform.elevation }; });
+  m.on('data', e => {   // heights arrive while a finger moves the map: the camera goes up with the ground, the view stays
+    if (!from || !m.terrain || !m._elevationFreeze || e.sourceId !== 'dem3d' || !e.tile?.dem) return;
+    const { x, y, z } = e.tile.tileID.canonical, c = maplibregl.MercatorCoordinate.fromLngLat(from.ll.wrap()), n = 2 ** z;
+    if (Math.floor(c.x * n) !== x || Math.floor(c.y * n) !== y) return;
+    const h = ground(from.ll, m.transform), by = h - from.h;
+    if (by) for (const t of [m.transform, m._requestedCameraState]) if (t) t.elevation += by;
+    from.h = h;
+  });
+  T.recalculateZoom = function (terrain) {   // after a drag: the camera stays where it is, so above other ground the zoom is another
+    const c = this.pointLocation(this.centerPoint, terrain), high = Math.cos(this._pitch) * this.cameraToCenterDistance / this._pixelPerMeter;
+    if (terrain.getMinMaxElevation(terrain._getOverscaledTileIDFromLngLatZoom(c, this.tileZoom).tileID).minElevation === null) return;
+    const h = ground(c, this), left = high + this.elevation - h;   // how high it would be above the ground there
+    if (left > high / 2 && left < high * 2) again.call(this, terrain);
+    else { this.center = c; this.elevation = h; }   // more than one zoom level, or below the ground (the library fails then): keep the zoom instead
+    from = { ll: this.center, h: this.elevation };
+  };
+}
+function raise() {
+  stretched = stretch();
+  if (map.terrain) { map.terrain.exaggeration = stretched; map.triggerRepaint(); }   // setTerrain() on top of a terrain leaves the old one's textures in the graphics memory (MapLibre 4.7)
+  else map.setTerrain({ source: 'dem3d', exaggeration: stretched });
+}
+
+function buildingLayers(sat) {
+  const h = ['get', 'render_height'], grow = v => ['interpolate', ['linear'], ['zoom'], BUILDINGS_FROM, 0, BUILDINGS_FROM + 0.5, v];
+  return { id: 'buildings', type: 'fill-extrusion', 'source-layer': 'building', minzoom: BUILDINGS_FROM, filter: ['!=', ['get', 'hide_3d'], true],   // hide_3d: an outline whose parts are drawn one by one
+    paint: { 'fill-extrusion-height': grow(h), 'fill-extrusion-base': grow(['get', 'render_min_height']), 'fill-extrusion-opacity': sat ? 0.85 : 0.95,
+      'fill-extrusion-color': ['case', ['==', h, NO_HEIGHT], NOT_KNOWN, ['step', h, TALL[0][1], ...TALL.slice(1).flat()]] } };
+}
+
+// Tags with the height on the roofs of the tallest buildings on screen that no other building hides
+let roofs = [], tagging = 0;   // [{ll, h, el}]
+async function tagRoofs() {
+  const my = ++tagging, put = [], next = [];
+  if (views.has('3d') && map.getZoom() >= BUILDINGS_FROM + 0.7 && map.getLayer('v_buildings')) {
+    const c = camera(), free = freeArea(), blocks = ['#legend', '#fabs', '#hint'].map(q => $(q).getBoundingClientRect());   // a tag must not lie under these
+    const covered = p => p.x < 30 || p.x > c.W - 30 || p.y < free.top + 24 || p.y > free.bottom || blocks.some(b => p.x + 30 > b.left && p.x - 30 < b.right && p.y + 6 > b.top && p.y - 28 < b.bottom);
+    const all = map.querySourceFeatures('openmaptiles', { sourceLayer: 'building', filter: ['all', ['>=', ['get', 'render_height'], 12], ['!=', ['get', 'hide_3d'], true]] })
+      .sort((a, b) => b.properties.render_height - a.properties.render_height);
+    for (const f of all.slice(0, 600)) {
+      if (put.length >= 9) break;
+      const b = bboxOf(f.geometry), ll = { lng: (b[0] + b[2]) / 2, lat: (b[1] + b[3]) / 2 }, h = f.properties.render_height, p = onScreen(c, ll, h);
+      if (!p || covered(p) || put.some(q => Math.abs(q.x - p.x) < 62 && Math.abs(q.y - p.y) < 30)) continue;
+      const s = sight(c, p), m = 111320, back = { lng: ll.lng + s.east * h / (m * Math.cos(ll.lat * Math.PI / 180)), lat: ll.lat + s.north * h / m };   // the ground behind the roof
+      const hit = await buildingAlong(s, back, map.queryTerrainElevation(ll) ?? 0).catch(() => null);
+      if (my !== tagging) return;
+      if (hit && hit.at > h + 1) continue;   // another building stands in front of it
+      put.push(p); next.push({ ll, h, el: Object.assign(document.createElement('span'), { textContent: metres(h) }) });
+    }
+  }
+  for (const r of roofs) r.el.remove();
+  roofs = next; $('#roofs').append(...roofs.map(r => r.el));
+  moveRoofs();
+}
+function moveRoofs() {
+  if (!roofs.length) return;
+  const c = camera();
+  for (const r of roofs) { const p = onScreen(c, r.ll, r.h); r.el.hidden = !p; if (p) r.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-100%)`; }
+}
+
+// Along the line of sight through a point of the screen: metres over the ground, away from the viewer, for each metre down
+function sight(c, pt) {
+  const dy = pt.y - c.H / 2, down = dy * c.sp + c.D * c.cp, right = (pt.x - c.W / 2) / down, fwd = (c.D * c.sp - dy * c.cp) / down;
+  return { east: right * c.cb + fwd * c.sb, north: fwd * c.cb - right * c.sb };
+}
+// The building under a finger in the tilted map. The library's own query leaves out the height of the land, so this follows
+// the line of sight back from the ground behind the building: it is hit where that line passes over its walls below its roof.
+const buildingUnder = async (pt, ll) => (map.getZoom() < BUILDINGS_FROM || inSky(pt) ? null : buildingAlong(sight(camera(), pt), ll, map.queryTerrainElevation(ll) ?? 0));
+async function buildingAlong(s, ll, level) {   // from the ground at ll, `level` metres high (as the library counts), towards the viewer
+  const t = MVT.tileAt(ll.lng, ll.lat, 14), perM = 2 ** 14 / (40075016.686 * Math.cos(ll.lat * Math.PI / 180));   // tile widths in a metre
+  const v = [-s.east * perM, s.north * perM], a = [t.x + t.fx, t.y + t.fy], TOP = 900;   // in tile widths; y runs south
+  const tiles = new Set(Array.from({ length: 19 }, (_, i) => [a[0] + v[0] * i * TOP / 18, a[1] + v[1] * i * TOP / 18].map(Math.floor).join('/')));
+  const spot = h => { const n = 2 ** 14, x = (a[0] + v[0] * h) / n, y = (a[1] + v[1] * h) / n; return { lng: x * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI }; };
+  let best = null;
+  for (const k of tiles) {
+    const [x, y] = k.split('/').map(Number), B = await buildingTile(x, y), E = B.extent, ax = (a[0] - x) * E, ay = (a[1] - y) * E, vx = v[0] * E, vy = v[1] * E;
+    for (const F of B.feats) {
+      const roof = F.props.render_height, base = F.props.render_min_height || 0, far = roof + 60;   // 60: it may stand lower than the ground behind it
+      if (Math.max(ax, ax + vx * far) < F.box[0] || Math.min(ax, ax + vx * far) > F.box[2] || Math.max(ay, ay + vy * far) < F.box[1] || Math.min(ay, ay + vy * far) > F.box[3]) continue;
+      const cuts = [0];   // heights at which the line of sight crosses the outline
+      let inside = false;
+      for (const r of F.rings) for (let i = 1; i < r.length; i++) {
+        const [px, py] = r[i - 1], ex = r[i][0] - px, ey = r[i][1] - py;
+        if ((py > ay) !== (py + ey > ay) && ax < px + ex * (ay - py) / ey) inside = !inside;
+        const d = vx * ey - vy * ex; if (Math.abs(d) < 1e-9) continue;
+        const h = ((px - ax) * ey - (py - ay) * ex) / d, s = ((px - ax) * vy - (py - ay) * vx) / d;
+        if (h > 0 && s >= 0 && s < 1) cuts.push(h);
+      }
+      cuts.sort((p, q) => p - q); cuts.push(Infinity);
+      for (let i = inside ? 0 : 1; i < cuts.length - 1; i += 2) {
+        if (cuts[i] > far) break;
+        const foot = spot((cuts[i] + Math.min(cuts[i + 1], 2 * roof - cuts[i])) / 2), rise = level - (map.queryTerrainElevation(foot) ?? 0);   // a spot inside the walls, and how much higher the ground behind is
+        const at = Math.min(cuts[i + 1], roof - rise);   // the highest point of the line within the walls: the one nearest to the viewer
+        if (at >= Math.max(cuts[i], base - rise) && !(best?.at >= at)) best = { at, height: roof, ll: foot };
+      }
+    }
+  }
+  return best;
+}
+const buildingTiles = new Map();   // 'x/y' -> Promise of the decoded buildings of a zoom-14 tile, the last few
+function buildingTile(x, y) {
+  const k = `${x}/${y}`;
+  if (!buildingTiles.has(k)) {
+    const p = omtTile(14, x, y).then(b => (b?.length ? MVT.decode(b, 'building', 3, q => q.hide_3d !== true) : { extent: 4096, feats: [] }));
+    p.catch(() => buildingTiles.delete(k));
+    buildingTiles.set(k, p);
+    if (buildingTiles.size > Math.max(8, innerWidth * innerHeight / 160000)) buildingTiles.delete(buildingTiles.keys().next().value);
+  }
+  return buildingTiles.get(k);
+}
+const tallText = h => `about ${metres(h)} tall`;
+function buildingHTML() {
+  const h = here?.building?.height;
+  if (h == null) return '';
+  if (h === NO_HEIGHT) return views.has('3d') ? plainRow(NOT_KNOWN, 'Building', 'Height not known yet', 'OpenStreetMap has no height for it, so 3D draws it 5 m tall') : '';
+  const floors = Math.max(1, Math.round(h / 3.66));   // the tiles count 3.66 m a floor where only the number of floors is mapped
+  return plainRow(TALL.filter(([m]) => h >= m).pop()[1], 'Building', tallText(h).replace('a', 'A'), `${h <= 100 ? `As tall as about ${floors} floor${floors === 1 ? '' : 's'} · h` : 'H'}eight from OpenStreetMap`);
+}
+
+function drawLegend() {
+  const el = $('#legend');
+  el.hidden = !map || !relief();
+  if (el.hidden) return;
+  const colours = heights.tint && base !== 'satellite', on = heights.min != null, x = views.has('3d') ? stretch() : 1;
+  const mix = hex => { const b = rgbOf('#f8f4f0'); return `rgb(${rgbOf(hex).map((v, i) => Math.round(v * LAND_ALPHA + b[i] * (1 - LAND_ALPHA))).join()})`; };   // as it looks on the map
+  const tall = views.has('3d') && map.getZoom() >= BUILDINGS_FROM;
+  el.innerHTML = `<span class="lg-t">Land above sea level</span>
+    ${!on ? `<span class="lg-n"><b>${heightNow(map.getCenter()) != null ? 'No land on screen' : heights.failed ? 'Couldn’t load the heights' : 'Loading…'}</b></span>` : colours ? `<span class="lg-bar" style="background:linear-gradient(90deg,${RAMP.map(mix).join()})"></span><span class="lg-n"><b>${metres(heights.lo)}</b><b>${metres(heights.hi)}</b></span>`
+      : `<span class="lg-n"><b>${metres(heights.min)} to ${metres(heights.max)}</b></span>`}
+    ${x > 1 ? `<span class="lg-t">Hills stretched ${x}×</span>` : ''}
+    ${tall ? `<span class="lg-t">Buildings, metres tall</span><span class="lg-steps">${TALL.map(([m, c]) => `<i style="--c:${c}">${m || ''}</i>`).join('')}</span><span class="lg-t"><i class="lg-dot" style="background:${NOT_KNOWN}"></i>height not known</span>` : ''}`;
+  el.setAttribute('aria-label', `Heights. ${on ? `Land on screen from ${metres(heights.min)} to ${metres(heights.max)} above sea level.` : ''} Press for settings and examples.`);
+}
+
+const SEE = [   // name, latitude, longitude, zoom, bearing, tilt
+  ['Nandi Hills', 13.3702, 77.6835, 13.2, 20, 66], ['Mount Everest', 27.9881, 86.925, 11.6, 25, 68], ['Grand Canyon', 36.093, -112.115, 12.4, -20, 66],
+  ['Burj Khalifa, Dubai', 25.1965, 55.2745, 15.4, 30, 62], ['Manhattan, New York', 40.7525, -73.9815, 15, 30, 62], ['Lower Parel, Mumbai', 18.9995, 72.826, 15.3, 20, 62],
+];
+function heightsPanel() {
+  const seg = [['auto', 'Auto'], [1, '1×'], [2, '2×'], [3, '3×']], touch = matchMedia('(pointer: coarse)').matches;
+  openPanel(`<h2>Heights</h2>
+    ${heights.min != null ? `<p>Land on screen: from <b>${metres(heights.min)}</b> to <b>${metres(heights.max)}</b> above sea level, a difference of <b>${metres(heights.max - heights.min)}</b>.</p>` : ''}
+    <label><input type="checkbox" data-view="3d" ${views.has('3d') ? 'checked' : ''}>3D: hills and buildings</label>
+    <label><input type="checkbox" data-tint ${heights.tint ? 'checked' : ''}>Colour the land by its height</label>
+    ${views.has('3d') ? `<div class="seg" role="group" aria-label="How tall hills are drawn"><span>Draw hills</span>${seg.map(([v, t]) => `<button data-stretch="${v}" aria-pressed="${heights.stretch === v}">${t}</button>`).join('')}</div>
+    <p class="note">1× is their true height. Auto stretches hills while you are zoomed out, so they show, and draws them true at street level. Buildings are never stretched.</p>` : ''}
+    <div class="links"><button data-tool="measure">${ICON.doc}Height profile along a line you draw</button></div>
+    ${views.has('3d') ? `<h3>Look around</h3><p>${touch ? 'Twist with two fingers to turn. Slide two fingers up or down to tilt.' : 'Drag with the right mouse button to turn and tilt.'} Press the compass to face north again. Tap a building or a hill for its height.</p>` : ''}
+    <h3>See it in 3D</h3><div class="chips see">${SEE.map(([n], i) => `<button data-see="${i}">${esc(n)}</button>`).join('')}</div>
+    <p class="note">Land heights come from 30 m elevation data, which includes trees and buildings. Building heights come from OpenStreetMap volunteers; many buildings have none yet: they are grey and drawn 5 m tall. For building work, flying or flood safety, use an official survey.</p>`);
+}
+async function seeIn3d(i) {
+  const [, lat, lng, zoom, bearing, pitch] = SEE[i];
+  closePanel(); $('#sheetClose').click();
+  heights.stretch = 'auto';
+  if (!views.has('3d')) await setView('3d', true);
+  leaning = null;
+  map.flyTo({ center: [lng, lat], zoom, bearing, pitch, duration: 2500 });
 }
 
 /* ------------------------------------------------------------------ icons drawn in the page (no icon files to fetch) */
@@ -735,7 +1104,7 @@ const PARK_WORDS = { national_park: 'National park', nature_reserve: 'Nature res
 const parkKind = c => PARK_WORDS[c] || (c ? c.charAt(0).toUpperCase() + c.slice(1).replace(/_/g, ' ') : 'Protected area');
 async function surroundings(ll, zoom = 16) {
   const t = MVT.tileAt(ll.lng, ll.lat, 14), home = await omtTile(14, t.x, t.y);
-  if (!home || !home.length) return { hazards: [], parks: [] };
+  if (!home || !home.length) return { hazards: [], parks: [], building: null };
   const tileM = 40075016.686 * Math.cos(ll.lat * Math.PI / 180) / 2 ** 14;   // tile width, metres
   // "here" is about a fingertip at the zoom the map was tapped at: 30 to 300 m
   const reach = Math.min(300, Math.max(30, 18 * tileM / 512 * 2 ** (14 - zoom)));
@@ -757,7 +1126,9 @@ async function surroundings(ll, zoom = 16) {
     const name = h.props.name_en || h.props.name || h.props['name:latin'] || '', cls = String(h.props.class || '');
     if (!seen.has(name + '|' + cls)) { seen.add(name + '|' + cls); parks.push({ name, cls }); }
   }
-  return { hazards: Object.keys(HAZARDS).filter(k => k in near).map(k => ({ kind: k, m: near[k] })), parks };
+  const all = MVT.hits(home, 'building', t).map(h => h.props), parts = all.filter(p => p.hide_3d !== true);   // the outline counts only where none of its parts is
+  const tallest = Math.max(...(parts.length ? parts : all).map(p => p.render_height || NO_HEIGHT));
+  return { hazards: Object.keys(HAZARDS).filter(k => k in near).map(k => ({ kind: k, m: near[k] })), parks, building: tallest > 0 ? { height: tallest } : null };
 }
 function warnHTML() {
   return (here?.env?.hazards || []).map(({ kind, m }) => `<div class="warn" role="note"><b>⚠ ${esc(HAZARDS[kind][0])}</b>
@@ -862,12 +1233,14 @@ function plainRow(color, k, v, sub = '') {
   return `<div class="row"><span class="k"><i style="background:${color}"></i>${esc(k)}</span><span class="v plain">${esc(v)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></div>`;
 }
 const htmlRow = (color, k, html, sub = '') => `<div class="row"><span class="k"><i style="background:${color}"></i>${esc(k)}</span><span class="v plain">${html}${sub ? `<small>${esc(sub)}</small>` : ''}</span></div>`;   // html: already escaped
-function elevHTML() {
+const elevHTML = () => heightHTML() + buildingHTML();
+function heightHTML() {
   const e = here?.elev;
+  if (e === undefined && here?.land && relief()) return '<div class="hold">Height…</div>';   // it comes first now: the rows below must not move under a finger when it arrives
   if (e == null || !Number.isFinite(e)) return '';
   const m = Math.round(e), fmt = x => Math.abs(x).toLocaleString('en-IN');
   if (!here.land) return m < -5 ? plainRow('#0c4a6e', 'Sea depth', `About ${fmt(m)} m`, 'Approximate, from a 1.8 km ocean depth grid (ETOPO1)') : '';
-  return plainRow('#92400e', 'Height', `${fmt(m)} m ${m >= 0 ? 'above' : 'below'} sea level`, `About ${fmt(Math.round(m * 3.28084))} ft · from 30 m elevation data`);
+  return plainRow('#92400e', 'Height', `${fmt(m)} m ${m >= 0 ? 'above' : 'below'} sea level`, `About ${fmt(Math.round(m * 3.28084))} ft · 30 m elevation data, trees and buildings included`);
 }
 
 // The chip under the search box: the place in the middle of the map, from the border tiles already on screen (nothing is
@@ -880,7 +1253,8 @@ function hint() {
   const chain = lv.map(l => names[l.id]).filter((n, i, all) => n && n !== all[i - 1]).slice(z >= 6 ? -3 : -2);
   const next = lv.find(l => z < l.minzoom), more = next && z < 9 ? `zoom in for ${next.label.toLowerCase()} borders` : '';
   const h = $('#hint');
-  h.textContent = [chain.join(' › '), more].filter(Boolean).join(' · ');
+  const high = relief() ? heightNow(map.getCenter()) : null;
+  h.textContent = [high ? metres(high) : '', chain.join(' › '), more].filter(Boolean).join(' · ');
   h.hidden = !h.textContent;
   h.setAttribute('aria-label', `Middle of the map: ${h.textContent}. Press for details.`);
 }
@@ -955,7 +1329,7 @@ async function showHere(ll, opts = {}) {
   const top = LEVELS.find(id => hits[id]);
   const early = await within(envP, 300);   // usually ready by now: then a warning can lead the sheet without moving anything later
   if (my !== sheetSeq) return;
-  here = { ll, hits, land: !!top, elev: undefined, poi: opts.poi || null, river: opts.river || null, env: early || undefined, warnTop: !!early,
+  here = { ll, hits, land: !!top, elev: undefined, poi: opts.poi || null, river: opts.river || null, building: opts.building || early?.building || null, env: early || undefined, warnTop: !!early,
     title: opts.poi ? opts.poi.props.name || poiKind(opts.poi) : opts.river || (top ? hits[top].props.name : hits.sea ? hits.sea.props.name : 'Unmapped area') };
   const z = map ? map.getZoom() : 99;
   const pick = LEVELS.find(id => hits[id] && visible.has(id) && z >= BY[id].minzoom - 0.5) || top || (hits.sea ? 'sea' : null);
@@ -967,8 +1341,9 @@ async function showHere(ll, opts = {}) {
   setHash({ at: `${ll.lat.toFixed(5)},${ll.lng.toFixed(5)}`, sel: null, n: null, poi: opts.poi && BY[opts.poi.layer] ? `${opts.poi.layer}:${opts.poi.fid}${opts.poi.layer === 'spot' ? `:${opts.poi.props.k}` : ''}` : null, ...(opts.poi?.layer === 'spot' ? { n: here.title } : {}) });
   if (!early) envP.then(v => {   // arrived late: added below the rows, so nothing the user may be tapping moves
     if (my !== sheetSeq || !v) return;
-    here.env = v;
-    const w = $('#warnBox'), pr = $('#parkRow');
+    here.env = v; here.building ||= v.building;
+    const w = $('#warnBox'), pr = $('#parkRow'), el = $('#elevRow');
+    if (el) el.innerHTML = elevHTML();
     if (w) w.innerHTML = warnHTML();
     if (pr) pr.innerHTML = parkHTML();
     fillPlan(my);
@@ -1038,6 +1413,7 @@ function renderHere() {
     : hits.sea ? (hits.sea.props.country ? `Sea · ${hits.sea.props.country}` : 'International waters')
     : 'No boundary data for this spot';
   const sub = here.river ? `River · ${where.replace(/^\w[^,]* in /, '')}` : here.poi ? [poiKind(here.poi), [hits.district?.props.name, hits.state?.props.name || hits.country?.props.name].filter(Boolean).join(', ')].filter(Boolean).join(' · ') : where;
+  const elev = `<div id="elevRow">${elevHTML()}</div>`;   // first while the map is about heights
   openSheet(`
     <h2 class="sh-title">${esc(here.title)}${!here.poi && top && hits[top].props.local ? ` <span class="loc">${esc(hits[top].props.local)}</span>` : ''}</h2>
     <div class="sh-sub">${esc(sub)}</div>
@@ -1047,7 +1423,7 @@ function renderHere() {
       <button data-act="share">${ICON.share}Share</button></div>
     ${here.warnTop ? warnHTML() : ''}
     ${here.poi ? `<div class="rows">${poiHTML(here.poi)}</div>` : ''}${here.poi || here.river ? '<div id="planBox"></div>' : ''}
-    <div class="rows">${shownRows(here).map(id => rowHTML(id, hits[id])).join('')}<div id="elevRow">${elevHTML()}</div><div id="parkRow">${parkHTML()}</div></div>
+    <div class="rows">${relief() ? elev : ''}${shownRows(here).map(id => rowHTML(id, hits[id])).join('')}${relief() ? '' : elev}<div id="parkRow">${parkHTML()}</div></div>
     ${here.poi || here.river ? '' : '<div id="planBox"></div>'}
     <div id="warnBox">${here.warnTop ? '' : warnHTML()}</div>
     ${codesHTML(ll, isIndia(hits))}
@@ -2080,6 +2456,11 @@ function setupScreen() {
     const bar = [...document.querySelectorAll('#dirBar,#measureBar,#yearBar')].find(b => !b.hidden);
     document.documentElement.style.setProperty('--bar', `${bar ? Math.round(bar.getBoundingClientRect().bottom) : 0}px`);
   };
+  const cards = new MutationObserver(() => {   // a tall card on a phone reaches up to the 3D button, and its close button is there
+    const p = $('#panel'), c = $('#sheet');
+    document.body.classList.toggle('tallcard', (!p.hidden && !p.classList.contains('half')) || (!c.hidden && c.classList.contains('tall')));
+  });
+  for (const q of ['#panel', '#sheet']) cards.observe($(q), { attributes: true, attributeFilter: ['hidden', 'class'] });
   const ro = new ResizeObserver(tall);
   document.querySelectorAll('#dirBar,#measureBar,#yearBar').forEach(b => ro.observe(b));
 }
@@ -2101,7 +2482,7 @@ function locate() {
 function goMe(duration, zoom = 0) {   // your dot in the middle of the part of the map that no card covers
   if (!map || !me.ll) return;
   const a = freeArea(), box = map.getContainer().getBoundingClientRect(), tall = a.bottom - a.top > 60;
-  map.easeTo({ center: me.ll, zoom: Math.max(map.getZoom(), me.acc > 2000 ? Math.min(zoom, 11) : zoom), duration, offset: tall ? [(a.left + a.right) / 2 - box.width / 2, (a.top + a.bottom) / 2 - box.height / 2] : [0, 0] });
+  map.easeTo({ center: me.ll, zoom: Math.max(map.getZoom(), me.acc > 2000 ? Math.min(zoom, 11) : zoom), duration, offset: tall ? [(a.left + a.right) / 2 - box.width / 2, (a.top + a.bottom) / 2 - box.height / 2] : [0, 0], ...leaning });
 }
 function letGo() { if (me.follow) { me.follow = false; showMe(); } }
 function watchMe() {
@@ -2119,7 +2500,7 @@ function onFix(p) {
   if (Number.isFinite(c.heading) && c.speed > 0.7) me.head = c.heading;
   showMe();
   if (first && me.low) setTimeout(() => { if (me.on && me.low) { me.low = false; watchMe(); } }, 45000);   // found by Wi-Fi: try GPS again, you may be outdoors by now
-  if (me.follow && !first && !me.fly) goMe(700);
+  if (me.follow && !first && !me.fly && !leaning) goMe(700);   // while the map is tilting, the next position will do
   if (!first) return;
   const quiet = dir.on || measuring || (help && help.my === sheetSeq);   // a route, a measurement or SOS stays open: only the map moves
   if (!quiet) showHere(me.ll, { mine: true, keepView: true });
@@ -2701,6 +3082,7 @@ function layersPanel() {
     <h3>Overlays</h3>${LAYERS.filter(l => l.kind === 'overlay').map(item).join('') || '<p>None built yet.</p>'}
     <h3>Roads</h3>${[['none', 'Hidden'], ['plain', 'Shown'], ['big', 'Bold, with highway numbers and warnings']].map(([v, t]) => `<label><input type="radio" name="roads" value="${v}" ${roads === v ? 'checked' : ''}>${t}</label>`).join('')}
     <h3>Map views</h3>${VIEWS.map(v => `<label><input type="checkbox" data-view="${v.id}" ${views.has(v.id) ? 'checked' : ''}>${esc(v.label)}</label>`).join('')}
+    <div class="links"><button data-tool="heights">${ICON.doc}Heights: settings and places to see in 3D</button></div>
     <h3>Base map</h3>${radio('streets', 'Streets (OpenStreetMap)')}${radio('satellite', 'Satellite (Sentinel-2, 2016)')}${radio('none', 'Borders only')}
     <div id="areaBox">${areasHTML()}</div>`);
   cleanAreas().then(() => renderAreas()).catch(() => {});
@@ -2713,7 +3095,7 @@ function aboutPanel() {
     <div class="links"><button data-tool="countries">${ICON.flag}Countries of the world: facts and quiz</button>${map ? `<button data-tool="measure" id="measureBtn">${ICON.doc}Measure distance or area, plan a trek</button>` : ''}</div>
     <label><input type="checkbox" data-big ${store.get('big', false) ? 'checked' : ''}>Larger text</label>
     <p>Borders that change as you zoom: country, state, district, taluk, gram panchayat and village. Overlays add assembly and Lok Sabha constituencies, PIN code areas, police station limits, wards of 23 Indian cities, US ZIP code areas and sea borders. Tap anywhere, on land or at sea, to see every jurisdiction for that spot and its height above sea level.</p>
-    <p>Layers can hide the roads or show them boldly with highway numbers. Map views add railways and stations worldwide, airports worldwide, rivers with their waterfalls and dams, mountains with trails and camps, temples and forts, and terrain with contour lines and 3D. Tap a station or airport for its details. Outside India, the sheet shows the nearest postal code.</p>
+    <p>Layers can hide the roads or show them boldly with highway numbers. Map views add railways and stations worldwide, airports worldwide, rivers with their waterfalls and dams, mountains with trails and camps, temples and forts, and land coloured by its height with contour lines. The <b>3D</b> button tilts the map, raises the hills and stands the buildings up in the colour of their height: tap one to see how tall it is. Tap a station or airport for its details. Outside India, the sheet shows the nearest postal code.</p>
     <p>Anywhere in the world, the sheet warns about roads and bridges under construction, fords and closed roads nearby, says when a spot is inside a national park or other protected area, and gives the spot's Plus Code, UTM and MGRS grid references (and DIGIPIN in India). Search accepts any of these, or coordinates, and copes with other spellings and old names (Tumkur, Bangalore, Belgaum). <b>Trek planner</b>: with Measure (at the top of this menu), tap out a route or open a GPX, KML or GeoJSON file, then Profile shows its climb, an elevation profile, walking time, the villages, taluks and districts it passes through, protected areas and road warnings along it, and saves it as GPX or KML. <b>Borders in the past</b> (Layers): pick a year to see the borders of the time from OpenHistoricalMap, and tap to see what a spot belonged to then. <b>Offline</b> (Layers): save the area on screen to use its borders, roads, heights and search without a connection. <b>SOS</b> finds you by GPS and shows the local emergency numbers, with a message about where you are to send by SMS or WhatsApp.</p>
     <p><b>Nearby</b> lists hotels, food, bus stops, hospitals, fuel, toilets and more around you. <b>Search</b> also finds cities worldwide, temples, hills, waterfalls, dams, forts and beaches.</p>
     <p><b>Directions</b>: type a start and a destination (or choose them on the map) for the distance by road, the time and each turn, by car, cycle or on foot.</p>
@@ -2722,7 +3104,7 @@ function aboutPanel() {
     <h3>Data sources</h3><ul>${src}<li>Base map, roads, railways and water © OpenStreetMap contributors, OpenFreeMap</li>
       <li>Heights and terrain: Mapterhorn (Copernicus GLO-30 DEM © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA); contour lines drawn with maplibre-contour</li>
       <li>Sea depth: Mapzen terrain tiles on AWS Open Data (ETOPO1, NOAA)</li>
-      <li>Road warnings and protected areas: OpenStreetMap contributors, via OpenFreeMap</li>
+      <li>Road warnings, protected areas and building heights: OpenStreetMap contributors, via OpenFreeMap</li>
       <li>Directions: OSRM route server run by FOSSGIS e.V., © OpenStreetMap contributors</li>
       <li>Country facts: mledoze/countries (ODbL); population estimates: Natural Earth</li>
       <li>Emergency numbers: Google libphonenumber (Apache 2.0)</li>
@@ -2798,7 +3180,7 @@ function issueURL() {
 
 /* ------------------------------------------------------------------ misc UI */
 let toastTimer;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2600); }
+function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms); }
 function notice(msg) { const n = $('#notice'); n.textContent = msg; n.hidden = false; n.title = 'Tap to dismiss'; n.onclick = () => { n.hidden = true; }; }
 
 // a shared link opened in a tab that already shows the app only changes the hash: follow it
@@ -2827,6 +3209,8 @@ function followHash() {
   const q = hashParams(), y = Math.round(+q.y);
   if (y >= 1 && y <= THIS_YEAR) { if (!views.has('history')) setView('history', true); if (y !== year) setYear(y); }
   else if (views.has('history')) setView('history', false);
+  const [zoom, lat, lng, bearing, pitch] = (q.map || '').split('/').map(Number);
+  if (map && pitch > 0) (views.has('3d') ? Promise.resolve() : setView('3d', true)).then(() => setTimeout(() => { leaning = null; map.easeTo({ center: [lng, lat], zoom, bearing, pitch, duration: 600 }); }));   // after the library's own jump
   openFromHash(q, true);
 }
 addEventListener('hashchange', followHash);
@@ -2904,6 +3288,8 @@ function bindUI() {
     if (dir.on && !dir.from) return dirMine('from');
     locate();
   };
+  $('#tiltBtn').onclick = () => { fingers = 0; setView('3d', !views.has('3d')); };   // the finger is on the button now
+  $('#legend').onclick = heightsPanel;
   $('#nearBtn').onclick = () => ($('#panel').hidden || !$('#panel h2')?.textContent.includes('Nearby') ? (near_.cat = null, nearPanel()) : closePanel());
   $('#mUndo').onclick = () => { mPts.pop(); drawMeasure(); };
   $('#mClear').onclick = () => { mPts = []; mRoute = false; mName = null; drawMeasure(); };
@@ -2930,6 +3316,10 @@ function bindUI() {
     const tool = e.target.closest('[data-tool]')?.dataset.tool, cat = e.target.closest('[data-cat]'), nr = e.target.closest('[data-near]'), ct = e.target.closest('[data-country]'), qz = e.target.closest('[data-quiz],[data-ans]');
     if (tool === 'measure') return setMeasure(true);
     if (tool === 'countries') return countriesPanel();
+    if (tool === 'heights') return heightsPanel();
+    const st = e.target.closest('[data-stretch]')?.dataset.stretch, see = e.target.closest('[data-see]');
+    if (st) { heights.stretch = st === 'auto' ? st : +st; raise(); drawLegend(); return heightsPanel(); }
+    if (see) return seeIn3d(+see.dataset.see);
     if (cat) return findNear(cat.dataset.cat);
     if (nr) { const x = near_.list[+nr.dataset.near]; if (x) { map?.flyTo({ center: x.poi.ll, zoom: Math.max(map.getZoom(), 16) }); showHere(x.poi.ll, { poi: x.poi, keepView: true }); } return; }
     if (ct) return openCountry(ct.dataset.country);
@@ -2947,7 +3337,8 @@ function bindUI() {
     const t = e.target;
     if ('big' in t.dataset) { store.set('big', t.checked); document.body.classList.toggle('big', t.checked); }
     if (t.dataset.layer) setVisible(t.dataset.layer, t.checked);
-    if (t.dataset.view) { await setView(t.dataset.view, t.checked); if (t.dataset.view === '3d' && !$('#panel').hidden) layersPanel(); }
+    if (t.dataset.view) { await setView(t.dataset.view, t.checked); if (t.dataset.view === '3d' && !$('#panel').hidden) $('#panel h2').textContent === 'Heights' ? heightsPanel() : layersPanel(); }
+    if ('tint' in t.dataset) { heights.tint = t.checked; store.set('tint', t.checked); if (map.getLayer('land')) map.setPaintProperty('land', 'raster-opacity', t.checked && base !== 'satellite' ? LAND_ALPHA : 0); drawLegend(); }
     if (t.name === 'roads') await setRoads(t.value);
     if (t.name === 'base' && map) { base = t.value; store.set('base', base); await restyle(); }
   });

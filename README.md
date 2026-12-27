@@ -2,7 +2,7 @@
 
 **A free, open map of every place in the world**, with extra depth for India. Search cities, temples, hills, waterfalls and dams; find hotels, bus stops and hospitals nearby; get directions that check the road for unfinished bridges; and see every border from country to village, with every jurisdiction for any spot you tap.
 
-**Live app:** https://ganeshbasavarajappa.github.io/boundary-maps/ (on a phone, open it and choose *Add to Home Screen*)
+**Live app:** https://ganeshbasavarajappa.github.io/allplace-maps/ (on a phone, open it and choose *Add to Home Screen*)
 
 ## What it does
 - **Borders by zoom.** Country and state borders first, then district (zoom 5), taluk/tehsil (zoom 7) and village (zoom 10), drawn over an OpenStreetMap street map or satellite imagery.
@@ -17,7 +17,8 @@
 - **Road check**: directions warn about unfinished bridges, road works, fords and unpaved stretches on the way.
 - **Countries of the world**: capital, population, languages, currency and neighbours, and a quiz.
 - **Roads your way**: hide them, show them, or show them bold with highway numbers.
-- **Map views** (Layers button): roads with highway numbers (NH, SH, expressways), railways and stations, rivers, lakes and tanks, and terrain with hill shading, contour lines in metres and 3D tilt.
+- **3D view of hills and buildings** (the *3D* button): the map tilts, hills rise, and buildings stand up in the colour of their height, with the height written on the tallest roofs. Tap a building for its height and floors, or the ground for its height above sea level. The land is coloured from the lowest to the highest point on screen, with the numbers in the legend; press the legend to stretch the hills, switch the colours off, draw a height profile, or fly to Mount Everest, the Burj Khalifa and other examples. A link copied in 3D opens in 3D.
+- **Map views** (Layers button): roads with highway numbers (NH, SH, expressways), railways and stations, rivers, lakes and tanks, and land heights with colours, hill shading and contour lines in metres.
 - **Railways worldwide** (Map views → Railways): overview lines from zoom 3, major stations named from zoom 7, every station from zoom 11, with station codes (SBC, YPR). Tap a station for its details; search by name or code.
 - **Airports worldwide** (Map views → Airports): international and domestic airports with IATA/ICAO codes and runways. Tap one for its codes, website and Wikipedia; search "BLR".
 - **Every road** OpenStreetMap has (Map views → Roads), down to tracks and footpaths. A missing road can be added to OpenStreetMap from the sheet ("Add a missing road or place").

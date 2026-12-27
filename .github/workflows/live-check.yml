@@ -1,0 +1,49 @@
+name: Pictures of the live site
+
+# After each deploy: opens the published site in a real browser, with the real map data, and keeps its pictures and notes on
+# the live-check branch. It judges nothing: it is for looking at. A workflow of its own, so it never holds up a deploy.
+on:
+  workflow_run:
+    workflows: ["Build map data and deploy"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to push the live-check branch
+
+concurrency:
+  group: live-check
+  cancel-in-progress: true
+
+jobs:
+  pictures:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}   # what was deployed
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Take pictures of real places
+        run: |
+          mkdir -p shots
+          echo "The pictures could not be taken: see the run." > shots/report.txt
+          pip install -q playwright
+          python -m playwright install --with-deps chromium >/dev/null
+          python tests/live_check.py "https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/" shots
+      - name: Push to the live-check branch
+        if: always()
+        env:
+          TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          mkdir -p shots && cd shots
+          echo "commit $SHA | run $GITHUB_RUN_ID" >> report.txt
+          git init -q -b live-check
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Pictures of the live site, run $GITHUB_RUN_ID"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" live-check
