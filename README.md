@@ -11,11 +11,13 @@
 - **Download a border** as KML (opens in Google Earth or Google My Maps) or GeoJSON, for districts, taluks, constituencies, police stations and wards.
 - **Share a link** to a spot or a boundary, **save places** on your device, and **measure** distance and area (in km², hectares, acres and guntas).
 - **Sea borders.** Territorial sea (12 nautical miles), contiguous zone (24 nm), Exclusive Economic Zone (200 nm) and the boundary lines between countries, such as the India–Sri Lanka line in the Palk Strait, with treaty years. Tap the sea to see whose waters it is, or "High seas" beyond every country's zone.
-- **Places worldwide**: cities, waterfalls, dams, lakes, beaches, hills, passes, caves, viewpoints, camps, temples, forts, museums and more, in the search and as map views (*Rivers, waterfalls and dams*; *Mountains, trails and camps*; *Temples, forts and sights*). A place's card gives the nearest station and airport, permission rules with the official site, safety tips and similar places near it. Tap a river to list the waterfalls and dams on it.
-- **Nearby**: hotels, food, bus stops, stations, hospitals, medicines, fuel, ATMs, toilets, police, shops and more around you, nearest first.
+- **Every country in depth.** Outside India a tap gives the town or municipality with its population, the county, the state in its own language, the postal code, and the constituency: parliament seats in 14 countries, state legislature districts in the USA, council wards in the UK, postcode areas in the USA, UK, Canada and Germany.
+- **About any place.** The beginning of its Wikipedia article with a picture, in the language you choose, and facts from Wikidata: population, area, who governs, when it was founded, height, architect, website. Local time, weather and air quality. One switch in the menu turns all of this off.
+- **Places worldwide**: landmarks, towers, bridges, museums, castles, universities, stadiums, seas and deserts; cities, waterfalls, dams, lakes, beaches, hills, passes, caves, viewpoints, camps, temples, forts, museums and more, in the search and as map views (*Rivers, waterfalls and dams*; *Mountains, trails and camps*; *Sights*). A place's card gives the nearest station and airport, permission rules with the official site, safety tips and similar places near it. Tap a river to list the waterfalls and dams on it.
+- **Nearby**: famous places with their articles, hotels, food, bus stops, stations, hospitals, medicines, fuel, ATMs, toilets, police, shops and more around you, nearest first.
 - **Live location** that follows you.
 - **Road check**: directions warn about unfinished bridges, road works, fords and unpaved stretches on the way.
-- **Countries of the world**: capital, population, languages, currency and neighbours, and a quiz.
+- **Countries of the world**: capital, population, languages, currency and neighbours; the time and weather in the capital, emergency numbers, government, climate, people and economy; and a quiz.
 - **Roads your way**: hide them, show them, or show them bold with highway numbers.
 - **3D view of hills and buildings** (the *3D* button): the map tilts, hills rise, and buildings stand up in the colour of their height, with the height written on the tallest roofs. Tap a building for its height and floors, or the ground for its height above sea level. The land is coloured from the lowest to the highest point on screen, with the numbers in the legend; press the legend to stretch the hills, switch the colours off, draw a height profile, or fly to Mount Everest, the Burj Khalifa and other examples. A link copied in 3D opens in 3D.
 - **Map views** (Layers button): roads with highway numbers (NH, SH, expressways), railways and stations, rivers, lakes and tanks, and land heights with colours, hill shading and contour lines in metres.
@@ -27,7 +29,7 @@
 - **Parks and protected areas** (Map views → Parks, reserves and forests): national parks, nature reserves, wildlife sanctuaries and reserve forests worldwide. The sheet says when a spot is inside one, and in Karnataka links to the official trek bookings (Aranya Vihaara).
 - **Directions** from A to B by car, cycle or on foot: distance, time, turns, other routes, and the districts and taluks on the way.
 - **Names in the local language** (ಕನ್ನಡ, हिन्दी, தமிழ், తెలుగు, മലയാളം, …) for Indian states, districts, taluks and many villages, and search by typing them. **Neighbourhoods** of cities worldwide.
-- **Gram panchayats** as their own border between taluk and village, **city wards** for 23 Indian cities, **districts and counties worldwide**, and **ZIP code areas** in the USA.
+- **Gram panchayats** as their own border between taluk and village, **city wards** for 23 Indian cities, **districts and counties worldwide**, and **towns and municipalities** of every other country.
 - **House numbers, shops and services** (Map views), and a link to street photos (Mapillary) for any spot.
 - **Land records**: the sheet links to the official portal of the state you tap (31 states and union territories).
 - **Move saved places** to another phone or computer with a file (Saved places).
@@ -50,7 +52,10 @@
 | Terrain and heights | World (30 m) | Mapterhorn (Copernicus GLO-30 DEM); sea depth from ETOPO1 |
 | Railway stations | World | OpenStreetMap via Overture Maps; overview lines Natural Earth |
 | Airports, runways | World | OurAirports (public domain) |
-| Postal codes | ~120 countries (points) | GeoNames (CC BY 4.0) |
+| Postal codes | ~120 countries (points); areas in the USA, UK, Canada and Germany | GeoNames (CC BY 4.0); US Census Bureau, Ordnance Survey, Statistics Canada, OpenStreetMap |
+| Towns and municipalities, counties | World except India | OpenStreetMap and others via Overture Maps |
+| Parliament constituencies | India, USA, UK, Canada, Australia, New Zealand, Ireland, Germany, France, Japan, Malaysia, South Korea, Singapore, Poland | Each country's electoral or statistics office; see the sources |
+| Landmarks | World | Wikidata (CC0), GeoNames, OpenStreetMap |
 | District, taluk/tehsil | All of India (current LGD boundaries, ~785 districts, ~6,470 sub-districts) | LGD / Bharat Maps via DataMeet |
 | Village | ~585,000 villages, all states except HP, J&K, Sikkim and the North-East hill states (missing in the source) | LGD / Bharat Maps via DataMeet |
 | Assembly / Lok Sabha constituency | All of India (some states pre-delimitation) | LGD / ECI via DataMeet |
@@ -65,6 +70,7 @@ Details and licences: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md). Borders are 
 open data (parquet / geojson) ──► pipeline/build.py ──► web/tiles/*.pmtiles   vector tiles, one file per layer (tippecanoe)
                                                     ├─► web/search/abc.json   prefix search index
                                                     └─► web/shapes/<layer>/<id>.json  borders for KML/GeoJSON download
+                         pipeline/spots.py, world.py ──► landmarks and cities; towns, constituencies, postcode areas outside India
 web/ (MapLibre GL + PMTiles, plain JS, no build step) ──► GitHub Pages
 ```
 "What's here" reads the most detailed tile of every layer under the tapped point straight from the PMTiles files and runs a point-in-polygon test in the browser (`web/mvt.js`), so no server is needed.
@@ -78,7 +84,7 @@ python pipeline/serve.py                           # http://localhost:8000
 ```
 
 ## Deployment
-Every push to `main` runs [`.github/workflows/build-and-deploy.yml`](.github/workflows/build-and-deploy.yml). It downloads the open data, builds the tiles (or reuses the cached build when only the app changed) and publishes `web/` to GitHub Pages. It also refreshes the data monthly. Each run writes its build report to the [`build-reports`](../../tree/build-reports) branch.
+Every push to `main` runs [`.github/workflows/build-and-deploy.yml`](.github/workflows/build-and-deploy.yml). It downloads the open data, builds the tiles (or reuses the cached build when only the app changed) and publishes `web/` to GitHub Pages. It also refreshes the data at the start of each month, and every five days asks again for sources that were down. Each run writes its build report to the [`build-reports`](../../tree/build-reports) branch.
 
 One-time setup: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 

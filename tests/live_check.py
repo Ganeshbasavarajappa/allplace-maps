@@ -3,7 +3,7 @@ It judges nothing; look at the pictures and the notes (after each deploy they ar
 
 setup: pip install playwright && python -m playwright install chromium
 usage: python tests/live_check.py https://ganeshbasavarajappa.github.io/allplace-maps/ shots"""
-import asyncio, json, sys, time, urllib.request
+import asyncio, json, re, sys, time, urllib.request
 from pathlib import Path
 from playwright.async_api import async_playwright
 
@@ -19,6 +19,13 @@ PLACES = [
     ("jog-falls-rivers", "11.5/14.2294/74.8125", ["water"], "plain"), ("mullayanagiri-trails", "12.5/13.3912/75.7214", ["hike"], "plain"), ("hampi-sights", "13/15.335/76.46", ["sights"], "plain"),
     ("bengaluru-roads-hidden", "13/12.9716/77.5946", [], "none"), ("dubai-names", "12.5/25.21/55.29", [], "plain"), ("srinagar-names", "11/34.08/74.8", [], "plain"),   # names in Arabic script
 ]
+# what a tap says: borders, constituencies and postal codes come from other sources in every country; the article and the weather are live
+TAPS = {"kyoto": "35.0116,135.7681", "london": "51.5308,-0.1238", "new-york": "40.7589,-73.9851", "chicago": "41.8827,-87.6233", "paris": "48.8584,2.2945", "cologne": "50.9413,6.9583", "toronto": "43.6426,-79.3871",
+        "sydney": "-33.8568,151.2153", "auckland": "-36.8485,174.7633", "dublin": "53.3498,-6.2603", "kuala-lumpur": "3.1579,101.7116", "seoul": "37.5665,126.978", "singapore": "1.2834,103.8607", "warsaw": "52.2297,21.0122",
+        "nairobi": "-1.2864,36.8172", "lagos": "6.4541,3.3947", "cairo": "30.0444,31.2357", "sao-paulo": "-23.5505,-46.6333", "mexico-city": "19.4326,-99.1332", "istanbul": "41.0054,28.9768", "jakarta": "-6.1754,106.8272",
+        "dhaka": "23.8103,90.4125", "kathmandu": "27.7172,85.324", "colombo": "6.9271,79.8612", "dubai": "25.1972,55.2744", "beijing": "39.9163,116.3972", "a-village-in-france": "43.9119,5.2", "kolar": "13.137,78.13", "bengaluru": "12.9716,77.5946"}
+SEARCHES = ["eiffel tower", "machu picchu", "taj mahal", "kilimanjaro", "statue of liberty", "louvre", "serengeti", "sahara", "10115", "90210", "SW1A 1AA", "holborn and st pancras", "springfield", "cologne", "münchen", "東京", "नेपाल", "nairobi",
+            "sabarimala", "kolar", "japan", "germany", "kenya", "brazil"]
 CALM = """tilted => new Promise(done => { const t0 = Date.now(); let calm = 0; const look = () => {
     const m = window.__map, ok = m && m.isStyleLoaded() && m.areTilesLoaded() && !m.isMoving() && (!tilted || (m.getLayer('land') && !/Loading/.test(document.querySelector('#legend').textContent)));
     calm = ok ? calm + 1 : 0; calm > 8 ? done(Date.now() - t0) : Date.now() - t0 > 100000 ? done(-1) : setTimeout(look, 500); }; look(); })"""
@@ -40,10 +47,50 @@ def published(site):   # the site is copied to servers around the world: wait un
     return "an OLDER version is still being served"
 
 
+async def cards(b, site, out, notes):
+    ctx = await b.new_context(viewport={"width": 400, "height": 860}, has_touch=True, is_mobile=True, device_scale_factor=1)
+    pg = await ctx.new_page(); errors, bad = [], []
+    pg.on("pageerror", lambda e: errors.append(((e.stack or "") or str(e))[:400])); pg.on("response", lambda r: bad.append(f"{r.status} {r.url[:160]}") if r.status >= 400 else None)
+    text = lambda n=1700: pg.evaluate("n => document.querySelector('#sheetBody').innerText.replace(/\\s*\\n\\s*/g, ' | ').slice(0, n)", n)
+
+    async def about():   # the article and the weather are asked for when they come into view
+        t0 = time.time(); ok = True
+        try:
+            await pg.evaluate("document.querySelector('#aboutBox')?.scrollIntoView({ block: 'nearest' })")
+            await pg.wait_for_selector("#aboutBox .wiki", timeout=15000)
+        except Exception: ok = False
+        await pg.wait_for_timeout(1500); return f"article {'after %.0f s' % (time.time() - t0) if ok else 'MISSING'}"
+
+    async def note(name, what):
+        notes.append(f"\n{name}: {what}" + (f"\npage errors: {errors[:3]}" if errors else "") + (f"\nrefused: {sorted(set(bad))[:6]}" if bad else "")); errors.clear(); bad.clear()
+        print(notes[-1]); (out / "report.txt").write_text("\n".join(notes) + "\n")
+
+    for name, at in TAPS.items():
+        try:
+            await pg.goto(f"{site}?live={int(time.time())}#map=12/{at.replace(',', '/')}&at={at}", timeout=60000)
+            await pg.wait_for_selector("#sheet .rows .row", timeout=40000); await pg.wait_for_timeout(2500); await pg.screenshot(path=out / f"tap-{name}.jpg", type="jpeg", quality=75)
+            a = await about(); await note(f"tap {name}", f"{a}\n{await text()}")
+            await pg.evaluate("document.querySelector('#grip').click()"); await pg.wait_for_timeout(500); await pg.evaluate("document.querySelector('#aboutBox')?.scrollIntoView()"); await pg.wait_for_timeout(700)
+            await pg.screenshot(path=out / f"tap-{name}-about.jpg", type="jpeg", quality=75)
+        except Exception as e:
+            await note(f"tap {name}", f"FAILED {type(e).__name__}: {str(e)[:300]}")
+    await pg.goto(f"{site}?live={int(time.time())}#map=3/25/40", timeout=60000); await pg.wait_for_timeout(6000)
+    for q in SEARCHES:
+        try:
+            await pg.evaluate("document.querySelector('#sheetClose')?.click()"); await pg.fill("#q", ""); await pg.fill("#q", q); await pg.wait_for_selector("#results li[data-i='0']", timeout=20000); await pg.wait_for_timeout(2500)
+            rows = [x.replace("\n", " · ") for x in (await pg.locator("#results li").all_inner_texts())[:6]]
+            await pg.click("#results li[data-i='0']"); await pg.wait_for_timeout(4000); a = await about(); await pg.screenshot(path=out / f"search-{re.sub('[^a-z0-9]+', '-', q.lower()).strip('-') or SEARCHES.index(q)}.jpg", type="jpeg", quality=75)
+            await note(f"search {q}", "\n  ".join(rows) + f"\n{a}\n{await text(1200 if q not in ('japan', 'germany', 'kenya', 'brazil') else 3500)}")
+        except Exception as e:
+            await note(f"search {q}", f"FAILED {type(e).__name__}: {str(e)[:300]}")
+    await ctx.close()
+
+
 async def main(site, out):
     out.mkdir(parents=True, exist_ok=True); notes = [published(site)]
     async with async_playwright() as p:
         b = await p.chromium.launch(args=["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
+        await cards(b, site, out, notes)
         for name, at, views, roads in PLACES:
             ctx = await b.new_context(viewport={"width": 400, "height": 860}, has_touch=True, is_mobile=True, device_scale_factor=1)
             await ctx.add_init_script(CAPTURE); await ctx.add_init_script(f"localStorage.setItem('bm.views', {json.dumps(json.dumps(views))}); localStorage.setItem('bm.roads', {json.dumps(json.dumps(roads))})")

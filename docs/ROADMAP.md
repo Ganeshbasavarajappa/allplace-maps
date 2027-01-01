@@ -59,6 +59,16 @@
 - [x] Found with those pictures: names in Arabic, Urdu, Persian and Hebrew were missing on the map; a tower mapped in parts is one building; a tap on a tower no longer opens an icon it hides; peaks have English names and the highest keeps its name
 - [ ] Heights for buildings that OpenStreetMap has none for (most of India): needs an open height dataset small enough for the 1 GB site, or a tile server
 
+## v1.9 (January 2027): the rest of the world catches up
+- [x] Towns and municipalities of every country, with their borders, population and own-language names; counties where the district layer had larger regions or nothing
+- [x] Parliament constituencies of 13 more countries (USA, UK, Canada, Australia, New Zealand, Ireland, Germany, France, Japan, Malaysia, South Korea, Singapore, Poland), state legislature districts in the USA, UK council wards, ZIP areas of 2020, postcode areas in the UK, Canada and Germany, found by the full postcode too (#14, #15)
+- [x] About a place: the beginning of its Wikipedia article with a picture, in 45 languages, and facts from Wikidata (population, area, who governs, when founded, website …), for villages in India too
+- [x] Local time, weather and air quality for any spot; what is near a spot; places with a Wikipedia article nearby
+- [x] Landmarks worldwide in the search and on the map, by their names in many languages
+- [x] Country cards: an article in 45 languages, time and weather in the capital, traffic side, emergency numbers, plugs and voltage, government, climate, people, economy, and more
+- [x] The app opens only the border files that cover the place on screen
+- [ ] More countries with constituencies, wards and postcode areas: needs open data for each (Nepal, Bangladesh, Pakistan, Sri Lanka, Italy, Mexico, South Africa …)
+
 ## Next (each is a GitHub issue)
 0. **Streets, shops and addresses in From / To**: needs a geocoder whose terms allow it (Photon and Nominatim could not be tested yet)
 1. **Accounts and sync** (#10): needs the owner's Supabase project.

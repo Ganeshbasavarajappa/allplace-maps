@@ -27,18 +27,18 @@ S = [  # name, class, wikidata, tags, lon, lat
 pd.DataFrame([{"id": f"o{i}", "name": n, "class": c, "wikidata": w, "tags": json.dumps(t), "lon": x, "lat": y}
               for i, (n, c, w, t, x, y) in enumerate(S)]).to_parquet(raw / "overture_stations_2026-12-16.0.parquet")
 # local-language names of places in India: subtype, class, OpenStreetMap name, names by language, lon, lat
-N = [("county", None, "Kolar", {"kn": "ಕೋಲಾರ ಜಿಲ್ಲೆ", "en": "Kolar district"}, 78.13, 13.14), ("region", None, "Karnataka", {"kn": "ಕರ್ನಾಟಕ", "en": "Karnataka"}, 76.17, 14.52),
-     ("locality", "town", "Kolar", {"kn": "ಕೋಲಾರ", "ta": "கோலார்"}, 78.1326, 13.1367),
+N = [("county", None, "Kolar", {"kn": "ಕೋಲಾರ ಜಿಲ್ಲೆ", "en": "Kolar district"}, 78.13, 13.14, "Q1364354"), ("region", None, "Karnataka", {"kn": "ಕರ್ನಾಟಕ", "en": "Karnataka"}, 76.17, 14.52, "Q1185"),
+     ("locality", "town", "Kolar", {"kn": "ಕೋಲಾರ", "ta": "கோலார்"}, 78.1326, 13.1367, "Q1023173"), ("locality", "village", "Nowhere Like It", None, 78.10, 13.10, "Q999999999"),   # a name that fits no area
      ("locality", "village", "Nallur", {"kn": "ನಲ್ಲೂರು"}, 77.98, 13.02),          # sounds like Malur (n, m): must not become the taluk's name
      ("locality", "town", "Malur", {"kn": "ಮಾಲೂರು"}, 77.9397, 13.0037), ("locality", "town", "Mulbagal", {"kn": "Mulbagal"}, 78.3936, 13.1637)]   # not in Kannada script
-pd.DataFrame([{"subtype": s, "class": c, "name": n, "names": json.dumps([{"key": k, "value": v} for k, v in d.items()], ensure_ascii=False), "lon": x, "lat": y}
-              for s, c, n, d, x, y in N]).to_parquet(raw / "overture_names_in_2026-12-16.0.parquet")
+pd.DataFrame([{"subtype": s, "class": c, "name": n, "names": json.dumps([{"key": k, "value": v} for k, v in d.items()], ensure_ascii=False) if d else None, "wd": (q or [None])[0], "lon": x, "lat": y}
+              for s, c, n, d, x, y, *q in N]).to_parquet(raw / "overture_names_in_2026-12-16.0.parquet")
 def box_wkb(x0, y0, x1, y1):
     return shapely.to_wkb(shapely.box(x0, y0, x1, y1))
-H = [("h1", "neighborhood", "Indiranagar", None, "Bengaluru", box_wkb(77.63, 12.965, 77.65, 12.985)),
-     ("h2", "macrohood", "Bengaluru East", None, "Bengaluru", box_wkb(77.60, 12.95, 77.68, 13.00)),
-     ("h3", "neighborhood", "赤坂", "Akasaka", "港区", box_wkb(139.728, 35.665, 139.745, 35.680))]
-pd.DataFrame(H, columns=["id", "subtype", "name", "en", "city", "wkb"]).to_parquet(raw / "overture_hoods_2026-12-16.0.parquet")
+H = [("h1", "neighborhood", "Indiranagar", None, "Bengaluru", "Q3797736", box_wkb(77.63, 12.965, 77.65, 12.985)),
+     ("h2", "macrohood", "Bengaluru East", None, "Bengaluru", None, box_wkb(77.60, 12.95, 77.68, 13.00)),
+     ("h3", "neighborhood", "赤坂", "Akasaka", "港区", "Q1194234", box_wkb(139.728, 35.665, 139.745, 35.680))]
+pd.DataFrame(H, columns=["id", "subtype", "name", "en", "city", "wd", "wkb"]).to_parquet(raw / "overture_hoods_2026-12-16.0.parquet")
 P = [("DE", "10557", "Berlin", "Land Berlin", 52.5244, 13.3647, "6"), ("DE", "10115", "Berlin", "Land Berlin", 52.5323, 13.3846, "6"),
      # a code for one organisation (Großempfänger), placed at its address; the app must prefer the area's 10557
      ("DE", "10863", "Landessozialgericht Berlin", "Land Berlin", 52.5251, 13.3692, "6"),
@@ -77,3 +77,17 @@ pd.DataFrame([("falls", "Jog Falls", None, "Q1", 74.812, 14.229), ("dam", "Betam
              columns=["k", "name", "en", "wd", "lon", "lat"]).to_parquet(raw / "overture_spots_base_2026-12-16.0.parquet")
 pd.DataFrame([("Kolaramma Temple", None, "hindu_temple", 0.98, 78.129, 13.134), ("Doubtful Temple", None, "hindu_temple", 0.8, 78.13, 13.13), ("Kolar Boating Point", None, "boat_rental_and_training", 0.8, 78.14, 13.12)],
              columns=["name", "en", "cat", "conf", "lon", "lat"]).to_parquet(raw / "overture_spots_sights_2026-12-16.0.parquet")
+
+# Landmarks as QLever sends them (CSV): one file for each kind in pipeline/spots.py
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
+import spots
+L = {"tower": [("Q243", "Eiffel Tower", "POINT(2.294479 48.858296)", 190)], "peak": [("Q513", "Mount Everest", "POINT(86.925 27.988056)", 230), ("Q520", "Olympus Mons", "<http://www.wikidata.org/entity/Q111> Point(226.2 18.65)", 90)],
+     "temple": [("Q6426597", "Kolaramma Temple", "POINT(78.1291 13.1341)", 5)], "museum": [("Q19675", "Louvre Museum", "POINT(2.335833 48.861111)", 160), ("Q5", "Nowhere Museum", "", 9)], "region": [("Q5451", "Himalayas", "POINT(83.931 28.598)", 180)]}
+for kind, _, _ in spots.LANDMARKS:
+    (raw / f"wikidata_{kind}.csv").write_text("item,name,at,links\n" + "".join(f'http://www.wikidata.org/entity/{q},{n},"{a}",{k}\n' for q, n, a, k in L.get(kind, [])), encoding="utf-8")
+(raw / "wikidata_names.csv").write_text("item,alt\n" + "".join(f"http://www.wikidata.org/entity/{q},{a}\n" for q, a in (("Q243", "Tour Eiffel"), ("Q243", "La dame de fer"), ("Q243", "एफ़िल टॉवर"), ("Q19675", "Musée du Louvre"), ("Q19675", "The Louvre"), ("Q5451", "Himalaya"), ("Q5451", "हिमालय"))), encoding="utf-8")
+(raw / "wikidata_plugs.csv").write_text("item,iso,plug\n" + "".join(f"http://www.wikidata.org/entity/{q},{c},{p}\n" for q, c, p in (("Q17", "JP", "NEMA 1-15"), ("Q17", "JP", "NEMA 5-15"), ("Q668", "IN", "BS 546"), ("Q668", "IN", "Europlug"),
+                                          ("Q668", "IN", "AC power plugs and sockets: British and related types"), ("Q668", "IN", "Some new plug"))), encoding="utf-8")
+(raw / "wikidata_volts.csv").write_text("item,iso,volts\nhttp://www.wikidata.org/entity/Q17,JP,100\nhttp://www.wikidata.org/entity/Q668,IN,230\nhttp://www.wikidata.org/entity/Q668,IN,240\nhttp://www.wikidata.org/entity/Q668,IN,66000\n", encoding="utf-8")
+(raw / "wikidata_heritage.csv").write_text("item\nhttp://www.wikidata.org/entity/Q243\nhttp://www.wikidata.org/entity/Q90\n", encoding="utf-8")
+(raw / "wikidata_countries.csv").write_text("item,country\n" + "".join(f"http://www.wikidata.org/entity/{q},{c}\n" for q, c in (("Q513", "Nepal"), ("Q513", "People's Republic of China"), ("Q5451", "Nepal"), ("Q5451", "Bhutan"), ("Q5451", "India"))), encoding="utf-8")

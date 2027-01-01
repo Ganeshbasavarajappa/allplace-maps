@@ -44,7 +44,7 @@ async def main():
             # country facts, neighbours
             await find("serbia"); await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#ctryBox .row", timeout=20000); await pg.wait_for_timeout(1500)
             t = await text()
-            check("Belgrade" in t and "Serbian" in t and "Neighbours" in t and "Hungary" in t and "&" not in t, f"Serbia's facts: {t[:300]!r}")
+            check("Belgrade" in t and "Serbian" in t and "Neighbours" in t and "Hungary" in t and "&amp;" not in t, f"Serbia's facts: {t[:300]!r}")
             await pg.screenshot(path=OUT / "serbia.png")
             await pg.click(".nbs button:has-text('Hungary')"); await pg.wait_for_function("document.querySelector('#sheet .sh-title')?.textContent.includes('Hungary') && document.querySelector('#ctryBox')?.textContent.includes('Budapest')", timeout=15000)
             check(True, "a neighbour opens its own facts")

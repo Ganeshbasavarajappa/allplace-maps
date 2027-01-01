@@ -1,0 +1,99 @@
+"""Synthetic stand-ins for the sources of pipeline/world.py, in their real formats and with their real column names, so that it runs
+offline: Overture towns, the Census Bureau's folders and zip files, ArcGIS answers, GeoJSON, OpenStreetMap relations.
+
+usage: python tests/make_world_sample.py build/raw
+       WORLD_SAMPLE=1 OVERTURE_RELEASE=2026-12-16.0 python pipeline/world.py build && python pipeline/world.py merge
+Towns: Kyoto and Uji (Japan), Köln with Deutz inside it, Berlin, Springfield (in two states), Kathmandu, and one that claims ground inside India."""
+import json, shutil, sys, tempfile, zipfile
+from pathlib import Path
+import brotli
+import geopandas as gpd
+import pandas as pd
+import shapely
+import shapely.affinity
+
+raw = Path(sys.argv[1]); raw.mkdir(parents=True, exist_ok=True)
+REL = "2026-12-16.0"
+box = shapely.box
+
+
+def put(name, obj):
+    (raw / name).write_text(obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+
+
+def features(rows):   # [(properties, geometry)]
+    return {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": p, "geometry": shapely.geometry.mapping(g)} for p, g in rows]}
+
+
+def arcgis(name, rows, oid="OBJECTID", page=100):
+    put(f"{name}_about.json", {"objectIdField": oid, "fields": [{"name": k, "type": "esriFieldTypeString"} for k in rows[0][0]] + [{"name": oid, "type": "esriFieldTypeOID"}]})
+    put(f"{name}_count.json", {"count": len(rows)})
+    for at in range(0, len(rows), page):
+        put(f"{name}_{at}.geojson", features([({**p, oid: at + i + 1}, g) for i, (p, g) in enumerate(rows[at:at + page])]))
+
+
+def shp(name, rows, crs=4326, folder="", stem="areas"):
+    with tempfile.TemporaryDirectory() as t:
+        gpd.GeoDataFrame([p for p, _ in rows], geometry=[g for _, g in rows], crs=4326).to_crs(crs).to_file(f"{t}/{stem}.shp")
+        with zipfile.ZipFile(raw / name, "w") as z:
+            for f in Path(t).iterdir():
+                z.write(f, folder + f.name)
+
+
+# ---- Overture: states and counties (pipeline/build.py world_units), towns
+U = [("u1", "region", "JP", "JP-26", "京都府", "Kyoto Prefecture", "Q120730", box(135.0, 34.7, 136.0, 35.7)), ("u2", "region", "DE", "DE-NW", "Nordrhein-Westfalen", "North Rhine-Westphalia", "Q1198", box(5.9, 50.3, 9.5, 52.5)),
+     ("u3", "region", "US", "US-IL", "Illinois", "Illinois", "Q1204", box(-91, 37, -87, 42)), ("u4", "region", "NP", "NP-P3", "बागमती प्रदेश", "Bagmati Province", "Q28173809", box(84.5, 27.1, 86.6, 28.4)),
+     ("u5", "county", "DE", "DE-BE", "Berlin", None, "Q64", box(13.15, 52.37, 13.70, 52.64))]   # about Berlin's size and place: recognised as the district of that name
+pd.DataFrame([(*u[:7], shapely.to_wkb(u[7])) for u in U], columns=["id", "subtype", "country", "region", "name", "en", "wd", "wkb"]).to_parquet(raw / f"overture_units_{REL}.parquet")
+T = [("t1", "locality", "JP", "JP-26", "京都市", "Kyoto", "Q34600", 1463723, "city", "city", box(135.6, 34.9, 135.9, 35.3)), ("t2", "locality", "JP", "JP-26", "宇治市", "Uji", "Q200935", 179630, "city", None, box(135.75, 34.8, 135.9, 34.9)),
+     ("t3", "locality", "DE", "DE-NW", "Köln", "Cologne", "Q365", 1084831, "city", "city", box(6.77, 50.83, 7.16, 51.08)), ("t4", "localadmin", "DE", "DE-NW", "Deutz", None, "Q163026", 0, None, "municipality", box(6.96, 50.92, 7.00, 50.95)),
+     ("t5", "locality", "DE", "DE-BE", "Berlin", "Berlin", "Q64", 3769495, "city", "city", box(13.09, 52.34, 13.76, 52.68)), ("t6", "locality", "US", "US-IL", "Springfield", None, "Q28515", 114394, "city", "city", box(-89.77, 39.67, -89.55, 39.88)),
+     ("t7", "locality", "US", "US-MO", "Springfield", None, "Q135615", 169176, "city", "city", box(-93.41, 37.08, -93.18, 37.28)), ("t8", "locality", "NP", "NP-P3", "काठमाडौँ", "Kathmandu", "Q3037", 845767, "city", "metropolitan city", box(85.27, 27.66, 85.38, 27.75)),
+     ("t9", "localadmin", "PK", None, "Claimed Town", None, None, 5000, None, None, box(75.0, 35.0, 75.3, 35.2)), ("t11", "county", "DE", "DE-NW", "Rheinkreis", None, "Q999", 0, None, "rural district", box(6.5, 50.6, 7.4, 51.2)), ("u5", "county", "DE", "DE-BE", "Berlin", None, "Q64", 0, None, None, box(13.15, 52.37, 13.70, 52.64)),
+     ("t10", "locality", "FR", "FR-IDF", "Paris", "Paris", "Q90", 2133111, "city", "commune", box(2.22, 48.81, 2.47, 48.91))]
+d = pd.DataFrame([(*t[:10], shapely.to_wkb(t[10])) for t in T], columns=["id", "subtype", "country", "region", "name", "en", "wd", "pop", "size", "kind", "wkb"])
+out = raw / f"towns_{REL}"
+shutil.rmtree(out, ignore_errors=True)
+for cc, g in d.groupby("country"):
+    (out / f"country={cc}").mkdir(parents=True)
+    g.drop(columns="country").to_parquet(out / f"country={cc}" / "data_0.parquet")
+pd.DataFrame({"wkb": [shapely.to_wkb(box(174.0, -37.5, 175.5, -36.0))]}).to_parquet(raw / f"overture_land_nz_{REL}.parquet")
+
+# ---- US Census Bureau
+IL, MO = box(-91, 37, -87.5, 42.5), box(-95.7, 36, -90, 40.6)
+shp("cb_us_state.zip", [({"STATEFP": "17", "STUSPS": "IL", "NAME": "Illinois"}, IL), ({"STATEFP": "29", "STUSPS": "MO", "NAME": "Missouri"}, MO.difference(IL))], 4269)
+put("tiger.html", "".join(f'<a href="TIGER{y}/">TIGER{y}/</a>' for y in (2024, 2025, 2026)) + '<a href="TIGER2020PL/">x</a>')
+for folder, tag, rows in (("CD", "cd120", [({"CD120FP": "13", "NAMELSAD": "Congressional District 13", "GEOID": "1713"}, box(-91, 38, -87, 40)), ({"CD120FP": "ZZ", "NAMELSAD": "Undefined", "GEOID": "17ZZ"}, box(-87.2, 41, -86.8, 42))]),
+                          ("SLDL", "sldl", [({"SLDLST": "095", "NAMELSAD": "State House District 95", "GEOID": "17095"}, box(-90, 39, -89, 40))]),
+                          ("SLDU", "sldu", [({"SLDUST": "048", "NAMELSAD": "State Senate District 48", "GEOID": "17048"}, box(-90.5, 39, -89, 40.5))])):
+    put(f"tiger_2026_{folder}.html", "".join(f'<tr><td><a href="tl_2026_{f:02d}_{tag}.zip">tl_2026_{f:02d}_{tag}.zip</a></td></tr>' for f in range(1, 57)))
+    for f in (17, 29):   # the same districts in both states: each is cut to its own state
+        shp(f"tl_2026_{f}_{tag}.zip", [({"STATEFP": f"{f}", **p, "GEOID": p["GEOID"].replace("17", f"{f}", 1), "GEOIDFQ": "x" + p["GEOID"]}, g if f == 17 else shapely.affinity.translate(g, -3)) for p, g in rows], 4269)
+shp("cb_zcta.zip", [({"ZCTA5CE20": "62701"}, box(-89.66, 39.79, -89.64, 39.81)), ({"ZCTA5CE20": "10001"}, box(-74.01, 40.74, -73.98, 40.76))], 4269)
+
+# ---- other countries
+arcgis("uk_pcon", [({"PCON24CD": "E14001290", "PCON24NM": "Holborn and St Pancras", "PCON24NMW": " "}, box(-0.17, 51.51, -0.11, 51.57)), ({"PCON24CD": "W07000112", "PCON24NM": "Ynys Môn", "PCON24NMW": "Ynys Môn"}, box(-4.7, 53.1, -4.0, 53.45))], "FID")
+arcgis("uk_ward", [({"WD26CD": "E05013662", "WD26NM": "King's Cross", "WD26NMW": " ", "LAD26CD": "E09000007", "LAD26NM": "Camden"}, box(-0.135, 51.525, -0.11, 51.54))], "FID", 250)
+shp("ca_fed.zip", [({"FED_NUM": 35075, "ED_NAMEE": "Ottawa Centre", "ED_NAMEF": "Ottawa-Centre"}, box(-75.75, 45.36, -75.66, 45.43))], 3347, "FED_CA_2023_EN/")
+arcgis("ca_fsa", [({"CFSAUID": "K1P", "PRUID": "35", "PRNAME": "Ontario"}, box(-75.71, 45.41, -75.69, 45.43))], page=50)
+arcgis("nz_ged", [({"GED2025_V1_00": "001", "GED2025_V1_00_NAME": "Auckland Central", "LAND_AREA_SQ_KM": 488.1}, box(174.7, -36.9, 176.2, -36.0))], page=8)
+arcgis("ie_dail", [({"ENG_NAME_VALUE": n, "GLE_NAME_VALUE": g}, b) for n, g, b in (("MAYO (5)", "MAIGH EO (5)", box(-10, 53.6, -8.9, 54.3)), ("MAYO (5)", "MAIGH EO (5)", box(-10.2, 53.95, -10.05, 54.0)), ("Dublin Central (4)", "Baile Átha Cliath Láir (4)", box(-6.29, 53.34, -6.23, 53.37)))], "ESRI_OID", 20)
+shp("de_wkr.zip", [({"WKR_NR": 92, "WKR_NAME": "Köln I", "LAND_NR": "05", "LAND_NAME": "Nordrhein-Westfalen"}, box(6.9, 50.85, 7.16, 51.0))])
+put("fr_circo.geojson", features([({"codeDepartement": "75", "nomDepartement": "Paris", "codeCirconscription": "7501", "nomCirconscription": "1ère circonscription"}, box(2.28, 48.85, 2.34, 48.89))]))
+put("my_parlimen.geojson", features([({"state": "W.P. Kuala Lumpur", "parlimen": "P.120 Bukit Bintang", "code_state": 14, "code_parlimen": "P.120"}, box(101.69, 3.13, 101.73, 3.16))]))
+put("kr_sgg.geojson", features([({"SGG_Code": 2110101, "SIDO_SGG": "서울 종로", "SIDO": "서울", "SGG": "종로"}, box(126.95, 37.57, 127.02, 37.63))]))
+put("jp_districts.geojson", features([({"prefectureCode": "26", "districtNumber": "1", "name": "京都1区"}, box(135.70, 34.95, 135.80, 35.12)), ({"prefectureCode": "1", "districtNumber": "12", "name": "北海道12区"}, box(142, 43.5, 145, 45.5))]))
+put("uk_postcodes.geojson", features([({"district": "WC1", "area": "WC", "area_name": "London West Central", "places": "Bloomsbury; King's Cross"}, box(-0.135, 51.515, -0.11, 51.535))]))
+put("abs.json", {"folders": ["ASGS2016", "ASGS2021", "ASGS2025", "Census2021"]})
+put("abs_ASGS2025.json", {"services": [{"name": "ASGS2025/LGA", "type": "MapServer"}]})
+put("abs_ASGS2021.json", {"services": [{"name": "ASGS2021/SED", "type": "MapServer"}, {"name": "ASGS2021/CED", "type": "MapServer"}]})
+arcgis("au_ASGS2021", [({"ced_code_2021": "101", "ced_name_2021": "Sydney", "state_name_2021": "New South Wales"}, box(151.17, -33.93, 151.24, -33.85)), ({"ced_code_2021": "197", "ced_name_2021": "Migratory - Offshore - Shipping (NSW)", "state_name_2021": "New South Wales"}, box(151.3, -33.9, 151.31, -33.89))], "objectid", 10)
+ring = lambda x0, y0, x1, y1: [{"lat": y, "lon": x} for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0))]
+put("osm_political.json", {"elements": [
+    {"type": "relation", "id": 1, "tags": {"name": "Tanjong Pagar GRC", "political_division": "SG:GRC"}, "members": [{"type": "way", "role": "outer", "geometry": ring(103.80, 1.26, 103.86, 1.31)[:3]},
+     {"type": "way", "role": "outer", "geometry": ring(103.80, 1.26, 103.86, 1.31)[2:]}, {"type": "way", "role": "inner", "geometry": ring(103.82, 1.28, 103.84, 1.30)}]},
+    {"type": "relation", "id": 2, "tags": {"name": "Radin Mas SMC", "political_division": "SG:SMC"}, "members": [{"type": "way", "role": "outer", "geometry": ring(103.82, 1.28, 103.84, 1.30)}]},
+    {"type": "relation", "id": 3, "tags": {"name": "Okręg wyborczy nr 19", "political_division": "PL:sejm"}, "members": [{"type": "way", "role": "outer", "geometry": ring(20.85, 52.1, 21.27, 52.37)}]}]})
+(raw / "de_plz.geojson").unlink(missing_ok=True)
+(raw / "de_plz.geojson.br").write_bytes(brotli.compress(json.dumps(features([({"plz": "50679", "note": "50679 Köln"}, box(6.95, 50.92, 6.99, 50.95)), ({"plz": "01067", "note": "01067 Dresden"}, box(13.70, 51.05, 13.74, 51.07))])).encode()))
+print("ok")

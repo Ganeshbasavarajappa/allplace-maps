@@ -76,13 +76,6 @@ CITY_WARDS = [  # city, file, name column, number column, note. Licences: CC BY-
     ("Vadodara", "Vadodara/vardodara_wards.geojson", "ward_name", "ward_no", OLD),
     ("Vijayawada", "Vijayawada/Vijayawada_Wards.geojson", None, "WARD_NO", OLD),
 ]
-ZIPS = "https://raw.githubusercontent.com/OpenDataDE/State-zip-code-GeoJSON/master"   # US Census 2010 ZCTAs, public domain
-US_STATES = ("al_alabama ak_alaska az_arizona ar_arkansas ca_california co_colorado ct_connecticut de_delaware "
-             "dc_district_of_columbia fl_florida ga_georgia hi_hawaii id_idaho il_illinois in_indiana ia_iowa ks_kansas ky_kentucky "
-             "la_louisiana me_maine md_maryland ma_massachusetts mi_michigan mn_minnesota ms_mississippi mo_missouri mt_montana "
-             "ne_nebraska nv_nevada nh_new_hampshire nj_new_jersey nm_new_mexico ny_new_york nc_north_carolina nd_north_dakota "
-             "oh_ohio ok_oklahoma or_oregon pa_pennsylvania ri_rhode_island sc_south_carolina sd_south_dakota tn_tennessee "
-             "tx_texas ut_utah vt_vermont va_virginia wa_washington wv_west_virginia wi_wisconsin wy_wyoming").split()
 # Overture Maps (bulk copies of OpenStreetMap among others): railway and metro stations from its base theme
 OVERTURE = "https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com"
 BIG_STATION = re.compile(r"\b(?:junction|jn|jct|central|terminus|terminal|cantonment|cantt|hauptbahnhof|hbf|centraal|centrale|termini|gare)\b", re.I)
@@ -197,7 +190,11 @@ def clean(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     gdf = gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty].copy()
     bad = ~gdf.geometry.is_valid
     if bad.any():
-        gdf.loc[bad, "geometry"] = gdf.loc[bad, "geometry"].make_valid()
+        try:
+            fixed = gdf.loc[bad, "geometry"].make_valid()
+        except shapely.errors.GEOSException:   # GEOS gives up on some tangled outlines; its other method builds the areas anew from the rings
+            fixed = shapely.make_valid(np.asarray(gdf.loc[bad, "geometry"].values, dtype=object), method="structure", keep_collapsed=False)
+        gdf.loc[bad, "geometry"] = fixed
     gdf["geometry"] = [polygonal(g) for g in gdf.geometry]
     return gdf[gdf.geometry.notna()].reset_index(drop=True)
 
@@ -218,7 +215,7 @@ def india():
 def cut_out_india(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     """Remove any part of a non-Indian polygon that falls inside India's official outline."""
     ind = india()
-    near = gdf.geometry.intersects(ind)
+    near = shapely.intersects(ind, gdf.geometry.values)   # in this order: the outline is prepared, which makes it 200 times faster
 
     def cut(g):
         g = polygonal(g.difference(ind))
@@ -236,8 +233,9 @@ def build_country(args):
     ne = ne[ne["ADM0_A3"] != "IND"]
     ne = cut_out_india(ne)
     iso2 = (ne["ISO_A2_EH"] if "ISO_A2_EH" in ne else ne["ISO_A2"]).fillna("").astype(str).replace("-99", "")
-    world = gpd.GeoDataFrame({"name": ne["NAME"].map(tidy), "iso": ne["ADM0_A3"], "iso2": iso2}, geometry=ne.geometry, crs=4326)
-    ind = gpd.GeoDataFrame({"name": ["India"], "iso": ["IND"], "iso2": ["IN"]}, geometry=[india()], crs=4326)
+    world = gpd.GeoDataFrame({"name": ne["NAME"].map(tidy), "iso": ne["ADM0_A3"], "iso2": iso2, "wd": ne["WIKIDATAID"].map(qid) if "WIKIDATAID" in ne else ""},
+                             geometry=ne.geometry, crs=4326)
+    ind = gpd.GeoDataFrame({"name": ["India"], "iso": ["IND"], "iso2": ["IN"], "wd": [668]}, geometry=[india()], crs=4326)
     return pd.concat([ind, world], ignore_index=True)
 
 
@@ -248,10 +246,20 @@ def build_state(args):
     nm = a1["name_en"].where(a1["name_en"].notna() & (a1["name_en"] != ""), a1["name"])
     world = gpd.GeoDataFrame({"name": nm.map(tidy), "country": a1["admin"].map(tidy), "code": a1["iso_3166_2"].fillna("")},
                              geometry=a1.geometry, crs=4326)
+    world["t"] = a1["type_en"].fillna("").map(lambda t: tidy(t.split("|")[0].split("/")[0])).values if "type_en" in a1 else ""   # Prefecture, Canton, Governorate …
+    world["wd"] = a1["wikidataid"].map(qid).values if "wikidataid" in a1 else ""
+    world["local"] = ""
+    try:   # the state's name in its own language, by its ISO 3166-2 code
+        u = world_units()
+        u = u[(u["subtype"] == "region") & u["region"].notna()].drop_duplicates("region").set_index("region")
+        world["local"] = [own_name(u["name"].get(c), n) for c, n in zip(world["code"], world["name"])]
+        world["wd"] = [w or qid(u["wd"].get(c)) for c, w in zip(world["code"], world["wd"])]
+    except Exception as e:
+        warn(f"state: no local names outside India this build ({type(e).__name__}: {e})")
     st = clean(gpd.read_parquet(fetch("SOI_States.parquet")))
     names = st["STATE_C"].map(tidy).str.replace(r"^Disputed", "Disputed area", regex=True)
     ind = gpd.GeoDataFrame({"name": names, "country": "India", "code": st["State_LGD"].astype(str)}, geometry=st.geometry, crs=4326)
-    ind["local"] = local_names(ind, "state")
+    add_names(ind, "state")
     return pd.concat([ind, world], ignore_index=True)
 
 
@@ -261,7 +269,7 @@ def build_district(args):
     ind = gpd.GeoDataFrame({"name": d.dtname.map(tidy), "state": d.stname.map(tidy), "code": d.dist_lgd.fillna(0).astype(int),
                             "_minzoom": LAYERS["district"]["tiles"][0], "_rank": 0, "_part": "in"}, geometry=d.geometry, crs=4326)
     world = world_districts(args)   # if this fails the build stops and the live site stays as it is, rather than losing 48,000 districts
-    ind["local"] = local_names(ind, "district")
+    add_names(ind, "district")
     return pd.concat([ind, world], ignore_index=True)
 
 
@@ -284,6 +292,7 @@ def world_districts(args) -> gpd.GeoDataFrame:
                             # ids that survive a rebuild: LGD district codes are below 10,000
                             "code": [hash_code(k) for k in key],
                             "_minzoom": 5, "_rank": 1, "_part": "world"}, geometry=w.geometry.values, crs=4326)
+    match_units(out)
     REPORT.setdefault("notes", {})["world districts"] = {"features": len(out), "countries": int(w.shapeGroup.nunique())}
     return out
 
@@ -292,7 +301,7 @@ def build_taluk(args):
     t = clean(gpd.read_parquet(fetch("LGD_Subdistricts.parquet"), columns=["sdtname", "dtname", "stname", "subdt_lgd", "geometry"]))
     out = gpd.GeoDataFrame({"name": t.sdtname.map(tidy), "district": t.dtname.map(tidy), "state": t.stname.map(tidy),
                             "code": t.subdt_lgd.fillna(0).astype(int)}, geometry=t.geometry, crs=4326)
-    out["local"] = local_names(out, "taluk")
+    add_names(out, "taluk")
     return out
 
 
@@ -381,7 +390,7 @@ def build_village(args):
             out = pd.concat([out, gap[list(out.columns)]], ignore_index=True)
     except Exception as e:
         warn(f"villages from Bhuvan / Survey of India: {type(e).__name__}: {e}")
-    out["local"] = local_names(out, "village")
+    add_names(out, "village")
     if not BUILT.get("no_panchayat"):
         BUILT["village"] = out
     return out.drop(columns="gpc")
@@ -460,26 +469,6 @@ def build_ward(args):
     out = pd.concat(parts, ignore_index=True)
     REPORT.setdefault("notes", {})["wards"] = out["city"].value_counts().to_dict()
     return out
-
-
-def build_zip(args):
-    """ZIP code areas in the USA: Census ZIP Code Tabulation Areas of 2010 (public domain)."""
-    parts = []
-    for st in US_STATES:
-        try:
-            z = gpd.read_file(fetch(f"zcta_{st}.geojson", f"{ZIPS}/{st}_zip_codes_geo.min.json"), columns=["ZCTA5CE10"], engine="pyogrio")
-            z["geometry"] = shapely.simplify(z.geometry.values, 0.0003, preserve_topology=True)
-            parts.append(gpd.GeoDataFrame({"name": z.ZCTA5CE10.astype(str), "state": st[3:].replace("_", " ").title().replace(" Of ", " of ")},
-                                          geometry=z.geometry.values, crs=4326))
-        except Exception as e:
-            warn(f"zip {st}: {type(e).__name__}: {e}")
-    z = clean(pd.concat(parts, ignore_index=True))
-    twice = z["name"].duplicated(keep=False)   # areas that cross a state line come in one piece per state
-    if twice.any():
-        z = pd.concat([z[~twice], z[twice].dissolve(by="name", aggfunc="first", as_index=False)], ignore_index=True)
-    z["country"] = "United States of America"
-    z["code"] = z["name"].astype(int)
-    return z[["name", "state", "country", "code", "geometry"]]
 
 
 def mr_url(layer: str, fields: list) -> str:
@@ -630,10 +619,10 @@ def admin_parents(pts: gpd.GeoDataFrame, args) -> pd.DataFrame:
     return out.reindex(columns=["district", "state", "country"]).fillna("")
 
 
-def overture(name: str, sql: str) -> pd.DataFrame:
+def overture(name: str, sql: str, load: bool = True):
     """Rows of the newest Overture Maps release. `sql` reads from {rel}, the release's folder; the result is kept as
     build/raw/overture_<name>_<release>.parquet. OVERTURE_RELEASE pins a release (offline tests:
-    tests/make_places_sample.py writes those files)."""
+    tests/make_places_sample.py writes those files). load=False: the path of that file, for results too big for memory."""
     RAW.mkdir(parents=True, exist_ok=True)
     try:
         rel = os.environ.get("OVERTURE_RELEASE") or sorted(re.findall(r"<Prefix>release/([^/<]+)/</Prefix>",
@@ -643,7 +632,7 @@ def overture(name: str, sql: str) -> pd.DataFrame:
         if not cached:
             raise
         warn(f"Overture release list unavailable ({type(e).__name__}); using {cached[-1].name}")
-        return pd.read_parquet(cached[-1])
+        return pd.read_parquet(cached[-1]) if load else cached[-1]
     out = RAW / f"overture_{name}_{rel}.parquet"
     if not out.exists():
         import duckdb
@@ -653,7 +642,7 @@ def overture(name: str, sql: str) -> pd.DataFrame:
         con.execute(f"COPY ({sql.replace('{rel}', f's3://overturemaps-us-west-2/release/{rel}')}) TO '{tmp}' (FORMAT PARQUET)")
         tmp.replace(out)
     REPORT.setdefault("notes", {})["overture release"] = rel
-    return pd.read_parquet(out)
+    return pd.read_parquet(out) if load else out
 
 
 def overture_stations() -> pd.DataFrame:
@@ -669,10 +658,10 @@ def build_hood(args):
     """Neighbourhoods and city districts worldwide: OpenStreetMap areas as published by Overture Maps (macrohood:
     a part of a city; neighborhood; the smaller microhoods are left out to keep the file small)."""
     a = overture("hoods", """
-        WITH d AS (SELECT id, [x.name FOR x IN flatten(hierarchies) IF x.subtype = 'locality'] AS towns
+        WITH d AS (SELECT id, wikidata, [x.name FOR x IN flatten(hierarchies) IF x.subtype = 'locality'] AS towns
                    FROM read_parquet('{rel}/theme=divisions/type=division/*', hive_partitioning=1)
                    WHERE subtype IN ('macrohood', 'neighborhood'))
-        SELECT a.id, a.subtype, a.names.primary AS name, a.names.common['en'] AS en, d.towns[-1] AS city, a.geometry AS wkb
+        SELECT a.id, a.subtype, a.names.primary AS name, a.names.common['en'] AS en, d.towns[-1] AS city, d.wikidata AS wd, a.geometry AS wkb
         FROM read_parquet('{rel}/theme=divisions/type=division_area/*', hive_partitioning=1) a LEFT JOIN d ON d.id = a.division_id
         WHERE a.subtype IN ('macrohood', 'neighborhood') AND a.names.primary IS NOT NULL""")
     g = gpd.GeoDataFrame(a.drop(columns="wkb"), geometry=shapely.from_wkb(a["wkb"].map(bytes).values), crs=4326)
@@ -687,6 +676,7 @@ def build_hood(args):
     return gpd.GeoDataFrame({"name": g["name"].map(tidy), "alt": en.where([norm(x) != norm(y) for x, y in zip(en, g["name"])], ""),
                              "city": g["city"].fillna("").astype(str), "state": where["state"], "country": where["country"],
                              "rank": (np.log2(np.maximum(size, 1e-12)) * 4 + 200).round().astype(int),   # by area: they nest, and the smaller one comes first
+                             "wd": g["wd"].map(qid) if "wd" in g else "",
                              "code": [hash_code(x) for x in g["id"]], "_rank": 1, "_minzoom": np.where(size > 0.002, z0, z1)},
                             geometry=g.geometry.values, crs=4326)
 
@@ -768,13 +758,13 @@ def same_place(a: str, b: str) -> bool:
 
 
 def local_places() -> gpd.GeoDataFrame:
-    """Places in India with their names by language: OpenStreetMap, as published by Overture Maps (cached in BUILT)."""
+    """Places in India with their names by language and Wikidata entry: OpenStreetMap, as published by Overture Maps (cached in BUILT)."""
     if "local" not in BUILT:
         p = overture("names_in", """
-            SELECT subtype, class, names.primary AS name, to_json(map_entries(names.common)) AS names,
+            SELECT subtype, class, names.primary AS name, to_json(map_entries(names.common)) AS names, wikidata AS wd,
                    (bbox.xmin + bbox.xmax) / 2 AS lon, (bbox.ymin + bbox.ymax) / 2 AS lat
             FROM read_parquet('{rel}/theme=divisions/type=division/*', hive_partitioning=1)
-            WHERE country = 'IN' AND names.common IS NOT NULL""")
+            WHERE country = 'IN' AND names.primary IS NOT NULL AND (names.common IS NOT NULL OR wikidata IS NOT NULL)""")
         p["names"] = [{e["key"]: e["value"] for e in json.loads(x)} if isinstance(x, str) else {} for x in p["names"]]
         big = p["subtype"].isin(["region", "county"])
         p["order"] = np.where(big, 0, np.where(p["class"].isin(["city", "town"]), 1, np.where(p["class"] == "village", 2, 3)))
@@ -782,18 +772,19 @@ def local_places() -> gpd.GeoDataFrame:
     return BUILT["local"]
 
 
-def local_names(gdf: gpd.GeoDataFrame, lid: str) -> pd.Series:
-    """The name in the state's own language for Indian states, districts, taluks and villages: from a place inside the
-    area whose name sounds like the area's. Nothing is transliterated: no match, no local name."""
+def add_names(gdf: gpd.GeoDataFrame, lid: str):
+    """For Indian states, districts, taluks and villages: `local`, the name in the state's own language, and `wd`, the number of
+    the place's Wikidata item (facts and the Wikipedia article in the sheet). Both come from a place inside the area whose name
+    sounds like the area's. Nothing is transliterated: no match, no local name."""
+    gdf["local"], gdf["wd"] = "", ""
     try:
-        return match_names(gdf, lid, local_places())
+        gdf["local"], gdf["wd"] = match_names(gdf, lid, local_places())
     except Exception as e:   # names are an extra: the layer is built without them
         warn(f"{lid}: no local-language names this build ({type(e).__name__}: {e})")
-        return pd.Series("", index=gdf.index)
 
 
-def match_names(gdf: gpd.GeoDataFrame, lid: str, pts: gpd.GeoDataFrame) -> pd.Series:
-    out = pd.Series("", index=gdf.index)
+def match_names(gdf: gpd.GeoDataFrame, lid: str, pts: gpd.GeoDataFrame) -> tuple[pd.Series, pd.Series]:
+    out, wd = pd.Series("", index=gdf.index), pd.Series("", index=gdf.index, dtype=object)
     state = gdf["name"] if lid == "state" else gdf["state"]
     ind = gdf["country"].eq("India") if lid == "state" else (gdf["country"].fillna("") == "") if "country" in gdf else pd.Series(True, index=gdf.index)
     lang = pd.Series("", index=gdf.index)
@@ -802,23 +793,38 @@ def match_names(gdf: gpd.GeoDataFrame, lid: str, pts: gpd.GeoDataFrame) -> pd.Se
     want = gdf[lang != ""]
     if lid == "state":
         pts = pts[pts["subtype"] == "region"]
-    j = gpd.sjoin(pts[["order", "names", "name", "geometry"]].rename(columns={"name": "osm"}), want[["name", "geometry"]], predicate="within")
-    best = {}
-    for order, names, osm, i, name in zip(j["order"], j["names"], j["osm"], j["index_right"], j["name"]):
+    if "wd" not in pts:
+        pts = pts.assign(wd=None)
+    j = gpd.sjoin(pts[["order", "subtype", "names", "name", "wd", "geometry"]].rename(columns={"name": "osm"}), want[["name", "geometry"]], predicate="within")
+    best, item = {}, {}
+    for order, unit, names, osm, q, i, name in zip(j["order"], j["subtype"], j["names"], j["osm"], j["wd"], j["index_right"], j["name"]):
         lg = lang[i]
         loc = " ".join(w for w in re.split(r"[\s/;,(]+", nfc(names.get(lg) or "").split(";")[0].split("/")[0].split("(")[0]) if w and (order or w not in UNIT_WORDS))
-        if not loc or not all(ch in " .-'’\u200c\u200d" or 0 <= ord(ch) - SCRIPT[lg] < (0x100 if lg == "ur" else 0x80) for ch in loc):
+        if not all(ch in " .-'’\u200c\u200d" or 0 <= ord(ch) - SCRIPT[lg] < (0x100 if lg == "ur" else 0x80) for ch in loc):
+            loc = ""
+        q = qid(q)
+        if not loc and not q:
             continue
         a, b = sound(name), "" if lg == "ur" else sound(loc)
         heard = SequenceMatcher(None, a, b, autojunk=False).ratio() if min(len(a), len(b)) > 2 else float(a == b != "")
         latin = [re.sub(r"(?i)\s+(district|taluka?|tehsil|tahsil|mandal)$", "", x) for x in (names.get("en"), osm) if isinstance(x, str) and re.search("[A-Za-z]", x)]
         spelt = max((SequenceMatcher(None, norm(x), norm(name), autojunk=False).ratio() for x in latin), default=None)
         same_unit = order == 0 and lid != "village"
+        alike = same_unit or (all(same_place(name, x) for x in latin) and (not loc or same_place(name, loc)))
+        if q and alike and not (lid == "taluk" and order == 0):   # the area's own entry first; for a taluk or village also the town or village with its name
+            own = same_unit or (lid == "taluk" and unit == "localadmin")
+            sure = (spelt or 0) >= (0.8 if own else 0.9) or (own and heard >= 0.9) or (lid == "village" and heard >= 0.95)
+            if sure and (own or lid in ("taluk", "village")):
+                rank = (own, max(heard, spelt or 0), -order)
+                if i not in item or rank > item[i][0]:
+                    item[i] = (rank, q)
+        if not loc:
+            continue
         if lid == "village" or same_unit:   # inside a village (or for the district's own entry) near enough will do
             ok = (heard >= 0.8 and (spelt is None or spelt >= 0.6)) or ((spelt or 0) >= 0.9 and (heard >= 0.75 or same_unit or lg == "ur"))
         else:   # one of the many places inside a taluk or district: only the one with the same name
             ok = spelt is not None and spelt >= 0.85 and (heard >= 0.99 or spelt >= 0.95)
-        if not ok or not (same_unit or (same_place(name, loc) and all(same_place(name, x) for x in latin))):
+        if not ok or not alike:
             continue
         s = heard + (spelt or 0)
         key = (s, -order)
@@ -826,9 +832,76 @@ def match_names(gdf: gpd.GeoDataFrame, lid: str, pts: gpd.GeoDataFrame) -> pd.Se
             best[i] = (key, loc)
     for i, (_, loc) in best.items():
         out[i] = loc
+    for i, (_, q) in item.items():
+        wd[i] = q
     REPORT.setdefault("notes", {})[f"local names: {lid}"] = {c: f"{int((out[lang == c] != '').sum())} of {int((lang == c).sum())}" for c in STATE_LANGS if (lang == c).any()}
     REPORT["notes"][f"local names: {lid}, examples"] = {gdf.at[i, "name"]: out[i] for i in list(best)[:: max(1, len(best) // 25)][:25]}
-    return out
+    REPORT["notes"][f"Wikidata: {lid}"] = f"{len(item)} of {len(want)}, e.g. " + ", ".join(f"{gdf.at[i, 'name']} Q{wd[i]}" for i in list(item)[:: max(1, len(item) // 6)][:6])
+    return out, wd
+
+
+def qid(v) -> int | str:
+    """The number of a Wikidata item ('Q1055' -> 1055); '' when there is none. Numbers take half the room in the tiles."""
+    m = re.fullmatch(r"Q?(\d+)", str(v or "").strip())
+    return int(m[1]) if m and int(m[1]) else ""
+
+
+def own_name(local, name) -> str:
+    """The name a place has in its own language, '' if it is the same as the name shown."""
+    local = tidy(local)
+    return local if 0 < len(local) <= 80 and norm(local) != norm(str(name)) else ""
+
+
+def overture_areas(name: str, sql: str, tol: float) -> gpd.GeoDataFrame:
+    """Areas from Overture, simplified while they are read: their outlines in full don't fit in memory. `sql` gives the outline as `wkb`."""
+    import pyarrow.parquet as pq
+    parts = []
+    for batch in pq.ParquetFile(overture(name, sql, load=False)).iter_batches(batch_size=4000):
+        d = batch.to_pandas()
+        parts.append(gpd.GeoDataFrame(d.drop(columns="wkb"), geometry=shapely.simplify(shapely.from_wkb(d["wkb"].map(bytes).values), tol, preserve_topology=True), crs=4326))
+    return clean(pd.concat(parts, ignore_index=True))
+
+
+def world_units() -> gpd.GeoDataFrame:
+    """States and counties outside India with their name in their own language and Wikidata entry: OpenStreetMap and geoBoundaries,
+    as published by Overture Maps. Only used to recognise the areas on the map, so their outlines can be coarse."""
+    if "units" not in BUILT:
+        BUILT["units"] = overture_areas("units", """
+            WITH d AS (SELECT id, region, wikidata FROM read_parquet('{rel}/theme=divisions/type=division/*', hive_partitioning=1)
+                       WHERE subtype IN ('region', 'county') AND country <> 'IN')
+            SELECT a.id, a.subtype, a.country, d.region, a.names.primary AS name, a.names.common['en'] AS en, d.wikidata AS wd, a.geometry AS wkb
+            FROM read_parquet('{rel}/theme=divisions/type=division_area/*', hive_partitioning=1) a JOIN d ON d.id = a.division_id
+            WHERE a.subtype IN ('region', 'county') AND a.country <> 'IN' AND a.is_land AND a.names.primary IS NOT NULL""", 0.004)
+    return BUILT["units"]
+
+
+def match_units(w: gpd.GeoDataFrame):
+    """Adds `local` and `wd` to the districts outside India: from the county that covers the same ground."""
+    w["local"], w["wd"] = "", ""
+    try:
+        u = world_units()
+        u = u[u["subtype"] == "county"].reset_index(drop=True)
+        pts = gpd.GeoDataFrame({"i": range(len(w))}, geometry=w.geometry.representative_point().values, crs=4326)
+        j = gpd.sjoin(pts, u[["geometry"]], predicate="within")
+        aw, au = shapely.area(w.geometry.values), shapely.area(u.geometry.values)
+        cw, cu = shapely.centroid(w.geometry.values), shapely.centroid(u.geometry.values)
+        i, k = j["i"].values, j["index_right"].values
+        same = np.minimum(aw[i], au[k]) / np.maximum(aw[i], au[k])                 # 1 = the same size
+        off = shapely.distance(cw[i], cu[k]) / np.sqrt(aw[i])                      # how far apart their middles are, in widths
+        names, prim, en = w["name"].values, u["name"].values, u["en"].values
+        alike = np.array([max((SequenceMatcher(None, norm(str(x)), norm(str(names[a])), autojunk=False).ratio() for x in (prim[b], en[b]) if isinstance(x, str) and x), default=0) for a, b in zip(i, k)])
+        ok = ((same > 0.9) & (off < 0.12)) | ((same > 0.6) & (off < 0.3) & (alike > 0.75))
+        found = pd.DataFrame({"i": i, "k": k, "s": same + alike})[ok].sort_values("s", ascending=False).drop_duplicates("i")
+        local, wd = w["local"].values.copy(), w["wd"].astype(object).values.copy()
+        for a, b in zip(found["i"], found["k"]):
+            local[a], wd[a] = own_name(prim[b], names[a]), qid(u["wd"].values[b])
+        w["local"], w["wd"] = local, wd
+        BUILT["units_known"] = set(u["id"].values[found["k"]])   # the other counties are added by world.py
+        some = found.iloc[:: max(1, len(found) // 25)].head(25)
+        REPORT.setdefault("notes", {})["world districts recognised"] = {"found": len(found), "of": len(w), "with Wikidata": int((wd != "").sum()), "with a local name": int((local != "").sum()),
+                                                                        "e.g.": {str(names[a]): f"{local[a]} Q{wd[a]}" for a in some["i"]}}
+    except Exception as e:
+        warn(f"districts outside India: no local names or Wikidata ids this build ({type(e).__name__}: {e})")
 
 
 def alt_names(name, *values, sep=";", limit=6) -> str:
@@ -998,7 +1071,7 @@ def build_postal(args):
 
 
 BUILDERS = {"country": build_country, "state": build_state, "district": build_district, "taluk": build_taluk,
-            "village": build_village, "panchayat": build_panchayat, "ac": build_ac, "pc": build_pc, "pin": build_pin, "zip": build_zip, "police": build_police, "ward": build_ward, "hood": build_hood,
+            "village": build_village, "panchayat": build_panchayat, "ac": build_ac, "pc": build_pc, "pin": build_pin, "police": build_police, "ward": build_ward, "hood": build_hood,
             "sea": build_sea, "rail": build_rail, "airport": build_airport, "postal": build_postal}
 CORE = {"country", "state", "district", "taluk"}
 
@@ -1134,7 +1207,7 @@ def main():
     kept = CLEAN / "search_rows.jsonl"
     old_rows = [json.loads(l) for l in open(kept)] if kept.exists() and args.only else []
     for r in old_rows:
-        if r["l"] not in only:
+        if r["l"] not in only and r["l"] in LAYERS:
             rows_by_key[r.get("k") or shard_key(r["n"])].append(r)
 
     # panchayats are merged from the villages, so they come right after them

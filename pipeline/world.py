@@ -1,0 +1,741 @@
+#!/usr/bin/env python3
+"""Areas outside India with sources of their own: towns and municipalities worldwide (and the counties that the district layer lacks), parliament constituencies, state legislature
+districts (USA), council wards (UK) and postcode areas (USA, UK, Canada, Germany).
+
+Runs after build.py, on its own cache key (like spots.py), so a change here doesn't rebuild India's borders:
+  python pipeline/world.py build [pc,zip,...]   downloads and writes build/world/{<key>.pmtiles, rows.json.gz, info.json}
+  python pipeline/world.py merge                (every deploy, after `spots.py merge`) puts them into web/: tiles, search files, build.json. To repeat it, run both again.
+
+Every source stands alone. One that is down, or that gives a wildly different number of areas, is left out with a warning; if an
+earlier build had it, that copy stays (build/world/src). info.json lists what is missing, and the scheduled run (every five days) tries again.
+Constituencies, wards and states' districts are more files of layers that India has too: pc--world, ac--us, ward--uk.
+"""
+import gzip
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.parse
+import zipfile
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "pipeline"))
+OUT, WEB = ROOT / "build" / "world", ROOT / "web"
+SRC = OUT / "src"
+
+# the files of each layer, in the order the app tries them ("" = India's own file, from build.py)
+FILES = {"town": ["europe-w", "europe-e", "america-n", "america-s", "asia-e", "asia-w", "africa"], "pc": ["", "world"], "ac": ["", "us"],
+         "ward": ["", "uk"], "zip": ["us", "uk", "ca", "de"]}
+MINE = {f"{lid}--{p}" for lid, parts in FILES.items() for p in parts if p}
+TOWN_MB = 85   # all town files together; the detail is lowered until they fit (the whole site must stay under 1 GB)
+ONS = "https://services1.arcgis.com/ESMARspQHYMw9BZ9/arcgis/rest/services"
+CENSUS = "https://www2.census.gov/geo/tiger"
+PROVINCES = {"10": "Newfoundland and Labrador", "11": "Prince Edward Island", "12": "Nova Scotia", "13": "New Brunswick", "24": "Quebec", "35": "Ontario",
+             "46": "Manitoba", "47": "Saskatchewan", "48": "Alberta", "59": "British Columbia", "60": "Yukon", "61": "Northwest Territories", "62": "Nunavut"}
+
+
+# ---------------------------------------------------------------- reading
+def pick(df, *patterns, need=True):
+    """The first column whose name fits one of the patterns: agencies rename them with every edition (PCON24NM, CD120FP, WD26NM)."""
+    for p in patterns:
+        for c in df.columns:
+            if c != "geometry" and re.search(p, c, re.I):
+                return c
+    if need:
+        raise KeyError(f"no column like {patterns} in {list(df.columns)}")
+    return None
+
+
+def read_zip(path: Path):
+    """The shapefile (or GeoJSON) in a .zip, also when it is in a folder."""
+    import geopandas as gpd
+    inner = next(n for end in (".shp", ".geojson", ".json", ".gpkg") for n in sorted(zipfile.ZipFile(path).namelist()) if n.lower().endswith(end) and "__MACOSX" not in n)
+    return gpd.read_file(f"/vsizip/{path}/{inner}", engine="pyogrio")
+
+
+def arcgis(name: str, url: str, page: int = 100, detail: float = 0.0001):
+    """All areas of an ArcGIS REST layer, a page at a time, as longitude / latitude."""
+    import geopandas as gpd
+    import pandas as pd
+    import build
+    about = json.loads(build.fetch(f"{name}_about.json", f"{url}?f=json").read_text())
+    if "fields" not in about:
+        raise RuntimeError(f"{url}: {str(about)[:200]}")
+    oid = about.get("objectIdField") or next(f["name"] for f in about["fields"] if f["type"] == "esriFieldTypeOID")
+    ask = lambda **k: f"{url}/query?" + urllib.parse.urlencode({"where": "1=1", **k})
+    total = json.loads(build.fetch(f"{name}_count.json", ask(returnCountOnly="true", f="json")).read_text())["count"]
+    parts = []
+    while sum(map(len, parts)) < total:
+        at = sum(map(len, parts))
+        f = build.fetch(f"{name}_{at}.geojson", ask(outFields="*", returnGeometry="true", outSR=4326, geometryPrecision=6, maxAllowableOffset=detail,
+                                                    orderByFields=oid, resultOffset=at, resultRecordCount=page, f="geojson"))
+        d = gpd.read_file(f, engine="pyogrio")
+        if not len(d):
+            raise RuntimeError(f"{url}: {at} of {total} areas, then nothing")
+        parts.append(d)
+    return gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), crs=4326)
+
+
+def overpass(name: str, query: str):
+    """Boundary relations of OpenStreetMap as areas with their tags."""
+    import geopandas as gpd
+    import shapely
+    import build
+    body, err = f"data={urllib.parse.quote('[out:json][timeout:240];' + query + 'out geom;')}", None
+    for host in ("https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"):
+        f = build.RAW / f"{name}.json"
+        try:
+            if not f.exists():
+                build.RAW.mkdir(parents=True, exist_ok=True)
+                subprocess.run(["curl", "-fsSL", "--compressed", "--retry", "3", "--retry-all-errors", "--retry-delay", "30", "--max-time", "300", "-A", "everyplace-maps (github.com/Ganeshbasavarajappa)",
+                                "-d", body, "-o", str(f.with_suffix(".part")), host], check=True)
+                f.with_suffix(".part").replace(f)
+            answer = json.loads(f.read_text())
+            got = answer["elements"]
+            if answer.get("remark") or not got:   # out of time or memory there: an answer all the same
+                raise RuntimeError(f"Overpass: {answer.get('remark') or 'nothing found'}")
+            break
+        except Exception as e:
+            err = e
+            f.unlink(missing_ok=True)
+    else:
+        raise err
+    rows, geoms = [], []
+    for r in got:
+        rings = {"inner": [], "outer": []}
+        for m in r.get("members", []):
+            if m["type"] == "way" and len(m.get("geometry") or []) > 1:
+                rings["inner" if m.get("role") == "inner" else "outer"].append(shapely.LineString([(p["lon"], p["lat"]) for p in m["geometry"] if p]))
+        shape = lambda lines: shapely.union_all(shapely.get_parts(shapely.polygonize([shapely.line_merge(shapely.union_all(lines))] if lines else [])))
+        g = shape(rings["outer"])
+        if rings["inner"]:
+            g = g.difference(shape(rings["inner"]))
+        if not g.is_empty:
+            rows.append({**r.get("tags", {}), "osm": r["id"]})
+            geoms.append(g)
+    return gpd.GeoDataFrame(rows, geometry=geoms, crs=4326)
+
+
+def thin(gdf, tol: float):
+    """Simplifies areas that share borders so that they go on sharing them."""
+    import shapely
+    import build
+    g = build.clean(gdf)
+    try:
+        g["geometry"] = shapely.coverage_simplify(g.geometry.values, tol)
+    except Exception as e:
+        print("  coverage_simplify:", type(e).__name__, str(e)[:120])
+        g["geometry"] = shapely.simplify(g.geometry.values, tol, preserve_topology=True)
+    return build.clean(g)
+
+
+def table(g, **cols):
+    """A plain table with the areas as longitude / latitude."""
+    import geopandas as gpd
+    g = g if g.crs is None or g.crs.to_epsg() == 4326 else g.to_crs(4326)
+    return gpd.GeoDataFrame({k: list(v) if not isinstance(v, str) else [v] * len(g) for k, v in cols.items()}, geometry=list(g.geometry.values), crs=4326)
+
+
+def why(e: Exception) -> str:
+    return f"{e.cmd[0]} error {e.returncode}: {e.cmd[-1]}" if isinstance(e, subprocess.CalledProcessError) else f"{type(e).__name__}: {str(e)[:300]}"
+
+
+def ordinal(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+# ---------------------------------------------------------------- USA: Census Bureau (public domain)
+_states = None
+
+
+def us_states():
+    global _states
+    if _states is None:
+        import build
+        s = build.clean(read_zip(build.fetch("cb_us_state.zip", f"{CENSUS}/GENZ2024/shp/cb_2024_us_state_500k.zip")))
+        _states = s.set_index("STATEFP")[["NAME", "STUSPS", "geometry"]]
+    return _states
+
+
+def census(folder: str):
+    """The newest edition of a TIGER/Line folder with one file per state. Its areas run out to sea, so they are cut at the coast."""
+    import geopandas as gpd
+    import pandas as pd
+    import shapely
+    import build
+    years = sorted({int(y) for y in re.findall(r"TIGER(20\d\d)/", build.fetch("tiger.html", f"{CENSUS}/").read_text()) if 2024 <= int(y) <= 2099}, reverse=True)
+    for year in years:
+        try:
+            files = sorted(set(re.findall(rf'href="(tl_{year}_(\d\d)_\w+\.zip)"', build.fetch(f"tiger_{year}_{folder}.html", f"{CENSUS}/TIGER{year}/{folder}/").read_text())))
+        except subprocess.CalledProcessError:
+            continue
+        if len(files) >= 45:
+            break
+    else:
+        raise RuntimeError(f"no {folder} files in {years}")
+    st, parts = us_states(), []
+    for f, fips in files:
+        if fips not in st.index:
+            continue
+        g = build.clean(read_zip(build.fetch(f, f"{CENSUS}/TIGER{year}/{folder}/{f}")))
+        land = st.geometry[fips]
+        shapely.prepare(land)
+        g["geometry"] = [build.polygonal(x if land.contains(x) else x.intersection(land)) for x in g.geometry]
+        g = g[g.geometry.notna() & ~g.geometry.is_empty].copy()
+        g["_state"], g["_abbr"] = st.NAME[fips], st.STUSPS[fips]
+        parts.append(thin(g, 0.0003))
+    print(f"  TIGER{year}/{folder}: {len(parts)} states")
+    return gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), crs=4326), year
+
+
+def us_congress():
+    g, _ = census("CD")
+    no = g[pick(g, r"^CD\d+FP")].astype(str)
+    g, no = g[no != "ZZ"].reset_index(drop=True), no[no != "ZZ"].reset_index(drop=True)
+    delegate = no.eq("98")
+    name = [f"{s} (at large)" if n == "00" else f"{s} (delegate)" if d else f"{s} {ordinal(int(n))} District" for s, n, d in zip(g._state, no, delegate)]
+    alt = [f"{a}-AL" if n in ("00", "98") else f"{a}-{int(n):02d}" for a, n in zip(g._abbr, no)]
+    return table(g, name=name, alt=alt, state=g._state, key=alt)
+
+
+def us_legislature():
+    """Upper and lower chambers: every spot is in one of each (Nebraska has one chamber)."""
+    import pandas as pd
+    out = []
+    for rank, folder in ((0, "SLDL"), (1, "SLDU")):
+        g, _ = census(folder)
+        no = g[pick(g, r"^SLD[LU]ST")].astype(str)
+        g = g[~no.str.startswith("Z")].reset_index(drop=True)
+        t = table(g, name=g[pick(g, r"^NAMELSAD")].astype(str), state=g._state, key=[f"{folder}|{x}" for x in g[pick(g, r"^GEOID(?!FQ)")]])
+        t["rank"] = rank
+        out.append(t)
+    return pd.concat(out, ignore_index=True)
+
+
+def us_zip():
+    """ZIP Code Tabulation Areas of the 2020 census, drawn to the coast by the Census Bureau."""
+    import geopandas as gpd
+    import build
+    z = thin(read_zip(build.fetch("cb_zcta.zip", f"{CENSUS}/GENZ2020/shp/cb_2020_us_zcta520_500k.zip")), 0.0003)
+    code = z[pick(z, r"^ZCTA5CE")].astype(str)
+    pts = gpd.GeoDataFrame(geometry=z.geometry.representative_point(), crs=4326)
+    j = gpd.sjoin(pts, us_states().reset_index()[["NAME", "geometry"]], predicate="within", how="left")
+    return table(z, name=code, state=j[~j.index.duplicated()]["NAME"].reindex(z.index).fillna(""), key=code, id=code.astype(int))
+
+
+# ---------------------------------------------------------------- other countries
+def uk_parliament():
+    g = arcgis("uk_pcon", f"{ONS}/Westminster_Parliamentary_Constituencies_July_2024_Boundaries_UK_BGC/FeatureServer/0")
+    return table(g, name=g[pick(g, r"^PCON\d+NM$")], alt=g[pick(g, r"^PCON\d+NMW$")].fillna("").str.strip(), key=g[pick(g, r"^PCON\d+CD$")])
+
+
+def uk_wards():
+    g = arcgis("uk_ward", f"{ONS}/WD_DEC_2026_UK_BGC/FeatureServer/0", page=250)
+    return table(g, name=g[pick(g, r"^WD\d+NM$")], city=g[pick(g, r"^LAD\d+NM$")], key=g[pick(g, r"^WD\d+CD$")])
+
+
+def canada_ridings():
+    import build
+    g = read_zip(build.fetch("ca_fed.zip", "https://ftp.maps.canada.ca/pub/elections_elections/Electoral-districts_Circonscription-electorale/federal_electoral_districts_boundaries_2023/FED_CA_2023_EN-SHP.zip"))
+    no = g[pick(g, r"^(fed|ed)_?(num|code|uid|id)", r"(num|code|uid)")].astype(str).str.extract(r"(\d{5})")[0]
+    fr = pick(g, r"^(fed|ed)_?name?_?f", r"name?_?f(r|re|ra)?$", need=False)
+    return table(g, name=g[pick(g, r"^(fed|ed)_?name?_?e", r"name?_?e(n|ng)?$", r"name")], alt=g[fr].fillna("") if fr else "", state=no.str[:2].map(PROVINCES).fillna(""), key=no)
+
+
+def new_zealand():
+    import build
+    import shapely
+    g = build.clean(arcgis("nz_ged", "https://services2.arcgis.com/vKb0s8tBIA3bdocZ/arcgis/rest/services/General_Electorates_2025/FeatureServer/0", page=8))
+    try:   # the official areas reach 12 nautical miles out to sea
+        land = build.overture("land_nz", "SELECT geometry AS wkb FROM read_parquet('{rel}/theme=divisions/type=division_area/*', hive_partitioning=1) WHERE country = 'NZ' AND subtype = 'country' AND is_land")
+        land = shapely.union_all(shapely.simplify(shapely.from_wkb(land["wkb"].map(bytes).values), 0.0002))
+        g["geometry"] = [build.polygonal(x.intersection(land)) for x in g.geometry]
+    except Exception as e:
+        print("  NZ coast:", type(e).__name__, e)
+    return table(g, name=g[pick(g, r"_NAME$")], key=g[pick(g, r"^GED\d+_V\d+_\d+$")])
+
+
+def ireland():
+    g = arcgis("ie_dail", "https://services-eu1.arcgis.com/FH5XCsx8rYXqnjF5/arcgis/rest/services/ConstituencyBoundariesUngeneralised_National_Electoral_Boundaries_2023/FeatureServer/0", page=20)
+    import build
+    g = build.clean(g)
+    en, ga = g["ENG_NAME_VALUE"].astype(str), g["GLE_NAME_VALUE"].fillna("").astype(str)
+    plain = lambda s: s.str.replace(r"\s*\(\d+\)\s*$", "", regex=True).str.strip()
+    g["n"], g["alt"], g["seats"] = plain(en), plain(ga), en.str.extract(r"\((\d+)\)")[0]
+    g = g[["n", "alt", "seats", "geometry"]].dissolve(by="n", aggfunc="first", as_index=False)   # islands come as rows of their own
+    return table(g, name=g["n"].map(build.tidy), alt=g["alt"].map(build.tidy), seats=g["seats"].fillna(""), key=g["n"])
+
+
+def germany():
+    import build
+    g = read_zip(build.fetch("de_wkr.zip", "https://www.bundeswahlleiterin.de/dam/jcr/a3b60aa9-8fa5-4223-9fb4-0a3a3cebd7d1/btw25_geometrie_wahlkreise_vg250_shp_geo.zip"))
+    no = g[pick(g, r"^WKR_NR")].astype(int)
+    return table(g, name=g[pick(g, r"^WKR_NAME")].str.replace("–", "-"), no=no, state=g[pick(g, r"^LAND_NAME")], key=no)
+
+
+def france():
+    import geopandas as gpd
+    import build
+    g = gpd.read_file(build.fetch("fr_circo.geojson", "https://www.data.gouv.fr/api/1/datasets/r/67c0f382-dc8d-4d1f-8a76-1162c53b9dfe"), engine="pyogrio")
+    code = g[pick(g, r"code.*circ", r"id.*circ", r"circ.*code", r"^ref")].astype(str)
+    dep = g[pick(g, r"(nom|lib|name).*dep", r"dep.*(nom|lib|name)")].astype(str)
+    no = [int(re.search(r"(\d{1,2})$", c)[1]) for c in code]
+    return table(g, name=[f"{d} {n}{'re' if n == 1 else 'e'} circonscription" for d, n in zip(dep, no)], state=dep, key=code)
+
+
+def malaysia():
+    import geopandas as gpd
+    import build
+    g = gpd.read_file(build.fetch("my_parlimen.geojson", "https://raw.githubusercontent.com/dosm-malaysia/data-open/main/datasets/geodata/electoral_0_parlimen.geojson"), engine="pyogrio")
+    return table(g, name=g["parlimen"].str.replace(r"^P\.\d+\s*", "", regex=True), no=g["code_parlimen"], state=g["state"], key=g["code_parlimen"])
+
+
+def south_korea():
+    import geopandas as gpd
+    import build
+    g = gpd.read_file(build.fetch("kr_sgg.geojson", "https://raw.githubusercontent.com/OhmyNews/2024_22_Elec_map/main/2024_22_Elec_simplify.json"), engine="pyogrio")
+    return table(g, name=g["SIDO_SGG"], key=g["SGG_Code"].astype(str))
+
+
+KEN = ("Hokkaido Aomori Iwate Miyagi Akita Yamagata Fukushima Ibaraki Tochigi Gunma Saitama Chiba Tokyo Kanagawa Niigata Toyama Ishikawa Fukui Yamanashi Nagano Gifu Shizuoka Aichi Mie Shiga Kyoto Osaka Hyogo Nara "
+       "Wakayama Tottori Shimane Okayama Hiroshima Yamaguchi Tokushima Kagawa Ehime Kochi Fukuoka Saga Nagasaki Kumamoto Oita Miyazaki Kagoshima Okinawa").split()   # the prefectures by their official number
+
+
+def japan():
+    """The single-seat districts of the House of Representatives: borders of 2022, in use since the election of 2024."""
+    import geopandas as gpd
+    import build
+    g = gpd.read_file(build.fetch("jp_districts.geojson", "https://raw.githubusercontent.com/kyodo-official/japan-choropleth/main/data/geojson/electoral-districts.geojson"), engine="pyogrio")
+    return table(g, name=[f"{KEN[int(p) - 1]} {ordinal(int(n))} district" for p, n in zip(g["prefectureCode"], g["districtNumber"])], local=g["name"], alt=g["name"], key=g["name"])
+
+
+def australia():
+    """The newest copy of the electoral divisions in the statistics office's catalogue: each year has a folder of its own."""
+    import build
+    root = "https://geo.abs.gov.au/arcgis/rest/services"
+    folders = json.loads(build.fetch("abs.json", f"{root}?f=json").read_text())["folders"]
+    for folder in sorted((f for f in folders if re.fullmatch(r"ASGS20\d\d", f)), reverse=True):
+        services = json.loads(build.fetch(f"abs_{folder}.json", f"{root}/{folder}?f=json").read_text())["services"]
+        ced = next((x for x in services if x["name"].upper().endswith("/CED")), None)
+        if ced:
+            g = arcgis(f"au_{folder}", f"{root}/{ced['name']}/{ced['type']}/0", page=10)
+            name = g[pick(g, r"^ced_name")].astype(str)
+            real = ~name.str.contains(r"no usual|shipping|outside", case=False)
+            st = pick(g, r"^state_name|^ste_name", need=False)
+            return table(g[real], name=name[real], state=g[st][real] if st else "", key=name[real])
+    raise RuntimeError(f"no electoral divisions in {folders}")
+
+
+_osm = None
+
+
+def osm_political():
+    global _osm
+    if _osm is None:
+        _osm = overpass("osm_political", 'rel["boundary"="political"]["political_division"~"^(SG:GRC|SG:SMC|PL:sejm)$"];')
+        print("  OpenStreetMap:", _osm["political_division"].value_counts().to_dict())
+    return _osm
+
+
+def singapore():
+    g = osm_political()
+    g = g[g["political_division"].isin(["SG:GRC", "SG:SMC"])]
+    return table(g, name=g["name"].str.replace(r"\s+(GRC|SMC|(Group Representation|Single[- ]Member) Constituency)$", "", regex=True), note=g["political_division"].map({"SG:GRC": "Group Representation Constituency", "SG:SMC": "Single Member Constituency"}), key=g["osm"])
+
+
+def poland():
+    g = osm_political()
+    g = g[g["political_division"] == "PL:sejm"]
+    return table(g, name=g["name"], key=g["osm"])
+
+
+def uk_postcodes():
+    """Drawn from the open list of all postcodes (Code-Point Open): an open official file of their borders does not exist. Without Northern Ireland."""
+    import geopandas as gpd
+    import build
+    g = gpd.read_file(build.fetch("uk_postcodes.geojson", "https://raw.githubusercontent.com/geoteamjulius/uk-postcode-geojson/main/uk-postcode-districts.geojson"), engine="pyogrio")
+    note = [": ".join(x for x in (a, (p or "").replace(";", ",")) if x) + " · first part of the postcode, border approximate" for a, p in zip(g["area_name"], g["places"])]
+    return table(g, name=g["district"], state=g["area_name"], note=note, key=g["district"])
+
+
+def canada_fsa():
+    g = arcgis("ca_fsa", "https://geo.statcan.gc.ca/geo_wa/rest/services/2021/Cartographic_boundary_files/MapServer/14", page=50, detail=0.0005)
+    code = g[pick(g, r"^CFSAUID")].astype(str)
+    return table(g, name=code, state=g[pick(g, r"^PRNAME")].astype(str).str.split("/").str[0].str.strip(), note="First 3 characters of the postal code", key=code)
+
+
+def germany_plz():
+    import brotli
+    import geopandas as gpd
+    import build
+    f = build.RAW / "de_plz.geojson"
+    if not f.exists():
+        f.write_bytes(brotli.decompress(build.fetch("de_plz.geojson.br", "https://github.com/yetzt/postleitzahlen/releases/download/2026.02/postleitzahlen.geojson.br").read_bytes()))
+    g = build.clean(gpd.read_file(f, engine="pyogrio"))
+    code = g[pick(g, r"^plz", r"postcode|postal")].astype(str).str.extract(r"(\d{5})")[0]
+    g = g[code.notna()].assign(code=code)
+    g = g[["code", "geometry"]].dissolve(by="code", as_index=False) if g["code"].duplicated().any() else g
+    return table(g, name=g["code"], key=g["code"], id=g["code"].astype(int))
+
+
+# layer, file, country on the map, what one is called there, loader, areas expected, simplification in degrees, credit
+AREAS = [
+    ("pc", "world", "United States", "Congressional district", us_congress, 441, 0, "US Census Bureau (public domain)"),
+    ("pc", "world", "United Kingdom", "UK Parliament constituency", uk_parliament, 650, 0.0003, "Office for National Statistics, Ordnance Survey (Open Government Licence v3.0)"),
+    ("pc", "world", "Canada", "Federal electoral district (riding)", canada_ridings, 343, 0.0006, "Elections Canada (Open Government Licence - Canada)"),
+    ("pc", "world", "Australia", "Federal electoral division", australia, 150, 0.0006, "Australian Bureau of Statistics (CC BY 4.0)"),
+    ("pc", "world", "New Zealand", "General electorate", new_zealand, 64, 0.0006, "Stats NZ, Representation Commission (CC BY 4.0)"),
+    ("pc", "world", "Ireland", "Dáil constituency", ireland, 43, 0.0004, "Tailte Éireann (CC BY 4.0)"),
+    ("pc", "world", "Germany", "Bundestag constituency (Wahlkreis)", germany, 299, 0.0004, "Die Bundeswahlleiterin, Geobasis-DE / BKG (dl-de/by-2-0)"),
+    ("pc", "world", "France", "National Assembly constituency", france, 566, 0.0004, "data.gouv.fr, J. Desboeufs, INSEE (Licence Ouverte 2.0)"),
+    ("pc", "world", "Malaysia", "Parliament constituency", malaysia, 222, 0.0004, "Department of Statistics Malaysia (DOSM Open Data License)"),
+    ("pc", "world", "Japan", "House of Representatives district", japan, 289, 0.0003, "A. Nishizawa (public domain), via Kyodo News"),
+    ("pc", "world", "South Korea", "National Assembly constituency", south_korea, 254, 0.0003, "OhmyNews (free to use)"),
+    ("pc", "world", "Singapore", "Parliament constituency", singapore, 33, 0.0001, "OpenStreetMap contributors (ODbL)"),
+    ("pc", "world", "Poland", "Sejm constituency", poland, 41, 0.0006, "OpenStreetMap contributors (ODbL)"),
+    ("ac", "us", "United States", "State legislature district", us_legislature, 6790, 0, "US Census Bureau (public domain)"),
+    ("ward", "uk", "United Kingdom", "Council ward", uk_wards, 8300, 0.0002, "Office for National Statistics, Ordnance Survey (Open Government Licence v3.0)"),
+    ("zip", "us", "United States", "ZIP code area", us_zip, 33791, 0, "US Census Bureau (public domain)"),
+    ("zip", "uk", "United Kingdom", "Postcode district", uk_postcodes, 2683, 0, "Contains OS, Royal Mail and National Statistics data (Open Government Licence v3.0), via geoteamjulius/uk-postcode-geojson"),
+    ("zip", "ca", "Canada", "Postal code area", canada_fsa, 1643, 0.0006, "Statistics Canada (Open Government Licence - Canada)"),
+    ("zip", "de", "Germany", "Postcode area (PLZ)", germany_plz, 8170, 0.0003, "OpenStreetMap contributors (ODbL), via yetzt/postleitzahlen"),
+]
+
+
+def load_areas(only):
+    """Every source, or its last good copy; and a list of what is missing."""
+    import geopandas as gpd
+    import build
+    got, missing = defaultdict(list), {}
+    SRC.mkdir(parents=True, exist_ok=True)
+    for lid, part, country, kind, load, expect, tol, credit in AREAS:
+        if lid not in only:
+            continue
+        name, t0 = f"{lid}-{load.__name__}", time.time()
+        keep = SRC / f"{name}.parquet"
+        try:
+            g = load()
+            g["name"] = g["name"].astype(str).str.strip() if lid == "zip" else g["name"].map(build.tidy)   # codes: "AB10" is not "Ab10"
+            g = g[g["name"] != ""]
+            g = thin(g, tol) if tol else build.clean(g)
+            code = g["id"] if "id" in g else [build.hash_code(f"{lid}|{country}|{k}") for k in g["key"]]
+            g = g.assign(fid=code).drop(columns=[c for c in ("id", "key") if c in g])
+            g = g[~g["fid"].duplicated()]
+            if not 0.94 * expect <= len(g) <= 1.06 * expect + 2 and not os.environ.get("WORLD_SAMPLE"):   # the sample (tests/make_world_sample.py) has a few of each
+                raise RuntimeError(f"{len(g)} areas, expected about {expect}")
+            g["kind"], g["country"] = kind, country
+            g.to_parquet(keep)
+            print(f"{name}: {len(g)} areas, {time.time() - t0:.0f} s, e.g. {g['name'].head(3).tolist()}", flush=True)
+        except Exception as e:
+            print(f"::warning::{name} ({country}): {why(e)}", flush=True)
+            missing[name] = why(e)
+            if not keep.exists():
+                continue
+            g = gpd.read_parquet(keep)
+            missing[name] += " (the copy from an earlier build is used)"
+        got[(lid, part)].append(g)
+    return got, missing
+
+
+# ---------------------------------------------------------------- towns and municipalities (Overture Maps)
+def town_part(c: dict) -> str:
+    r, s = c.get("r") or "", c.get("s") or ""
+    if r == "Africa":
+        return "africa"
+    if r == "Americas":
+        return "america-s" if s == "South America" else "america-n"
+    if r == "Europe":
+        return "europe-w" if s in ("Western Europe", "Northern Europe") else "europe-e"
+    return "asia-e" if r == "Oceania" or s in ("Eastern Asia", "South-Eastern Asia") else "asia-w" if r == "Asia" else "america-n"
+
+
+def town_files():
+    """The towns of every country but India as build/raw/towns_<release>/country=XX/*.parquet: their outlines don't fit in memory at once."""
+    import build
+    rel = os.environ.get("OVERTURE_RELEASE") or sorted(re.findall(r"<Prefix>release/([^/<]+)/</Prefix>",
+          build.fetch("overture_releases.xml", f"{build.OVERTURE}/?list-type=2&prefix=release/&delimiter=/").read_text()))[-1]
+    build.REPORT.setdefault("notes", {})["overture release"] = rel
+    out = build.RAW / f"towns_{rel}"
+    if not out.exists():
+        import duckdb
+        tmp, spill = out.with_suffix(".part"), build.RAW / "duckdb_tmp"
+        shutil.rmtree(tmp, ignore_errors=True)
+        con = duckdb.connect()
+        con.execute(f"INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2'; SET memory_limit='8GB'; SET temp_directory='{spill}'; SET partitioned_write_flush_threshold=20000; SET preserve_insertion_order=false;")
+        con.execute(f"COPY ({TOWNS.replace('{rel}', f's3://overturemaps-us-west-2/release/{rel}')}) TO '{tmp}' (FORMAT PARQUET, PARTITION_BY (country))")
+        con.close()
+        shutil.rmtree(spill, ignore_errors=True)
+        tmp.replace(out)
+    return {p.name.split("=")[1]: sorted(p.glob("*.parquet")) for p in sorted(out.glob("country=*"))}
+
+
+TOWNS = """
+    WITH d AS (SELECT id, region, wikidata, population, class AS size, local_type['en'] AS kind
+               FROM read_parquet('{rel}/theme=divisions/type=division/*', hive_partitioning=1) WHERE subtype IN ('county', 'localadmin', 'locality') AND country <> 'IN')
+    SELECT a.id, a.subtype, a.country, d.region, a.names.primary AS name, a.names.common['en'] AS en, d.wikidata AS wd, d.population AS pop, d.size, d.kind, a.geometry AS wkb
+    FROM read_parquet('{rel}/theme=divisions/type=division_area/*', hive_partitioning=1) a LEFT JOIN d ON d.id = a.division_id
+    WHERE a.subtype IN ('county', 'localadmin', 'locality') AND a.country <> 'IN' AND a.is_land AND a.names.primary IS NOT NULL"""
+# Scripts whose letters change shape with their neighbours: MapLibre can't do that, so these names are not drawn on the map
+SHAPED = re.compile("[\u0900-\u0dff\u0e80-\u109f\u1780-\u17ff]")
+
+
+_known = None
+
+
+def known_counties():
+    """The counties that the district layer has already. It has larger regions in some countries (Germany, Italy) and nothing in others:
+    their counties and provinces come with the towns. None if that can't be told: then no county is added."""
+    global _known
+    if _known is None:
+        import build
+        try:
+            build.world_districts(None)
+            _known = build.BUILT["units_known"]
+        except Exception as e:
+            print(f"::warning::counties left out of the towns: {why(e)}")
+            _known = False
+    return _known
+
+
+def near_india(g) -> bool:
+    import build
+    a, b = g.total_bounds, build.india().bounds
+    return a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]
+
+
+def towns(tol: float):
+    """One GeoDataFrame per country, simplified."""
+    import geopandas as gpd
+    import numpy as np
+    import pandas as pd
+    import shapely
+    import build
+    regions = {}
+    try:
+        u = build.world_units()
+        u = u[(u["subtype"] == "region") & u["region"].notna()]
+        regions = {r: build.tidy(e if isinstance(e, str) and e else n) for r, e, n in zip(u["region"], u["en"], u["name"])}
+    except Exception as e:
+        print(f"::warning::no state names for towns: {type(e).__name__}: {e}")
+    ne = build.build_country(None)
+    country = {c: n for c, n in zip(ne["iso2"], ne["name"]) if c}
+    facts = {c["c"]: c for c in json.loads((WEB / "countries.json").read_text(encoding="utf-8"))}
+    for cc, files in town_files().items():
+        d = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
+        known = known_counties()
+        d = d[(d["subtype"] != "county") | (~d["id"].isin(known) if known is not False else False)]
+        if not len(d):
+            continue
+        g = gpd.GeoDataFrame(d.drop(columns="wkb"), geometry=shapely.from_wkb(d["wkb"].map(bytes).values), crs=4326)
+        del d
+        g = pd.concat([thin(x, tol) for _, x in g.groupby("subtype")], ignore_index=True)   # each level covers the country once, so its borders meet
+        if near_india(g):
+            g = build.cut_out_india(g)   # India's outline follows the Survey of India
+        if not len(g):
+            continue
+        en = g["en"].fillna("").astype(str).map(build.tidy)
+        name = en.where(en != "", g["name"].map(build.tidy))
+        kind = g["kind"].fillna("").astype(str)
+        kind = kind.where(kind != "", g["size"].fillna("").astype(str).replace({"megacity": "city"}).where(g["subtype"] != "county", "county"))
+        pop = pd.to_numeric(g["pop"], errors="coerce").fillna(0).clip(lower=0).astype("int64")
+        size = shapely.area(g.geometry.values)
+        out = gpd.GeoDataFrame({"fid": [build.hash_code(x) for x in g["id"]], "name": name, "local": [build.own_name(a, b) for a, b in zip(g["name"], name)], "t": kind.str.replace("_", " ").str.capitalize(),
+                                "pop": pop.astype(object).where(pop > 0, ""), "wd": g["wd"].map(build.qid), "rank": (np.log2(np.maximum(size, 1e-12)) * 4 + 200).round().astype(int),
+                                "_state": g["region"].map(regions).fillna(""), "_country": country.get(cc) or (facts.get(cc) or {}).get("n", ""),
+                                "_i": np.select([pop >= 1_000_000, pop >= 100_000, pop >= 10_000], [0, 1, 2], 3)}, geometry=g.geometry.values, crs=4326)
+        yield town_part(facts.get(cc, {})), cc, out[~out["fid"].duplicated() & (out["name"] != "")]
+
+
+def build_towns():
+    """The town files, in as much detail as TOWN_MB allows. Returns their search rows and a few numbers."""
+    import build
+    L = build.LAYERS["town"]
+    new = OUT / "new"   # the files of the last build stay until these are complete
+    for zoom, tol in ((9, 0.0004), (9, 0.0008), (8, 0.001), (8, 0.002)):
+        shutil.rmtree(new, ignore_errors=True)
+        new.mkdir(parents=True)
+        files, rows, count, per = {}, [], 0, Counter()
+        L["tiles"] = [zoom, zoom]
+        for part, cc, g in towns(tol):
+            if part not in files:
+                files[part] = (build.CLEAN / f"town--{part}.geojsonl", build.CLEAN / f"town--{part}_label.geojsonl")
+                build.CLEAN.mkdir(parents=True, exist_ok=True)
+                for f in files[part]:
+                    f.unlink(missing_ok=True)
+            tmp = build.CLEAN / "town_tmp.geojsonl"
+            for f, write in zip(files[part], (lambda: build.write_geojsonl(g, tmp), lambda: build.write_labels(g[~g["name"].str.contains(SHAPED)], tmp))):
+                write()
+                with open(f, "ab") as a, open(tmp, "rb") as b:
+                    shutil.copyfileobj(b, a)
+            tmp.unlink()
+            box = g.geometry.bounds.round(3).values.tolist()
+            for r, b in zip(g.drop(columns="geometry").to_dict("records"), box):
+                row = {"n": r["name"], "l": "town", "f": int(r["fid"]), "b": b, "p": ", ".join(x for x in (r["_state"], r["_country"]) if x and x != r["name"]), "v": part, "i": int(r["_i"])}
+                rows.append(row)
+                if r["local"]:
+                    rows.append({**row, "n": r["local"], "d": r["name"]})
+            count += len(g)
+            per[cc] += len(g)
+        sizes = {}
+        for part, (src, lab) in files.items():
+            out = new / f"town--{part}.pmtiles"
+            build.tippecanoe("town", src, lab, out, part=part)
+            sizes[part] = build.mb(out)
+            src.unlink(), lab.unlink()
+        print(f"towns: {count} areas, zoom {zoom}, {tol}°: {sizes} = {sum(sizes.values()):.0f} MB; most: {per.most_common(12)}", flush=True)
+        if sum(sizes.values()) <= TOWN_MB and max(sizes.values(), default=0) <= 92:
+            break
+    for p in OUT.glob("town--*.pmtiles"):
+        p.unlink()
+    for p in new.glob("*.pmtiles"):
+        p.replace(OUT / p.name)
+    shutil.rmtree(new)
+    return rows, {"count": count, "zoom": zoom, "countries": len(per), "most": dict(per.most_common(40)), "mb": sizes}
+
+
+# ---------------------------------------------------------------- build
+def setup():
+    """build.py's helpers, told about the layers that are made here."""
+    import build
+    cfg = {l["id"]: l for l in build.CFG["levels"] + build.CFG["overlays"]}
+    build.LAYERS.update({lid: dict(cfg[lid]) for lid in FILES if lid in cfg})
+    return build
+
+
+def make(only=None):
+    import geopandas as gpd
+    import pandas as pd
+    build = setup()
+    only = only or list(FILES)
+    OUT.mkdir(parents=True, exist_ok=True)
+    build.CLEAN.mkdir(parents=True, exist_ok=True)
+    old = json.loads((OUT / "info.json").read_text()) if (OUT / "info.json").exists() else {}
+    before = json.loads(gzip.decompress((OUT / "rows.json.gz").read_bytes())) if (OUT / "rows.json.gz").exists() else []
+    rows = [r for r in before if r["l"] not in only]   # layers that are not rebuilt now stay as they are
+    kept = lambda d: {k: v for k, v in (d or {}).items() if k.split("--")[0] not in only}
+    counts, files = kept(old.get("counts")), kept(old.get("files"))
+    got, missing = load_areas(only)
+    for (lid, part), gs in got.items():
+        g = gpd.GeoDataFrame(pd.concat(gs, ignore_index=True), crs=4326)
+        key = f"{lid}--{part}"
+        src, lab, new = build.CLEAN / f"{key}.geojsonl", build.CLEAN / f"{key}_label.geojsonl", OUT / f"new-{key}.pmtiles"
+        g = g[["fid", *[c for c in g.columns if c not in ("fid", "geometry")], "geometry"]]
+        try:
+            build.write_geojsonl(g, src)
+            build.write_labels(g, lab)
+            build.tippecanoe(lid, src, lab, new, part=part)
+            if build.mb(new) > 92:
+                raise RuntimeError(f"{build.mb(new)} MB: too big for GitHub Pages")
+        except Exception as e:   # the others go on; this one stays as the last build made it, if there was one
+            new.unlink(missing_ok=True)
+            print(f"::warning::{key}: {why(e)}", flush=True)
+            missing[key] = why(e)
+            if key in (old.get("files") or {}):
+                files[key], counts[key] = old["files"][key], (old.get("counts") or {}).get(key, 0)
+                rows += [r for r in before if r["l"] == lid and r.get("v") == part]
+                missing[key] += " (the file from an earlier build is used)"
+            continue
+        new.replace(OUT / f"{key}.pmtiles")
+        files[key], counts[key] = build.mb(OUT / f"{key}.pmtiles"), len(g)
+        for r, b in zip(g.drop(columns="geometry").to_dict("records"), g.geometry.bounds.round(3).values.tolist()):
+            row = {"n": r["name"], "l": lid, "f": int(r["fid"]), "b": b, "p": ", ".join(x for x in (r.get("city"), r.get("state"), r["country"]) if isinstance(x, str) and x), "v": part}
+            if lid == "ac":
+                continue   # "State House District 12" is in 40 states: found by tapping, not by name
+            rows.append(row)
+            if isinstance(r.get("alt"), str) and r["alt"]:
+                rows.append({**row, "n": r["alt"], "d": r["name"]})
+        print(f"{key}: {len(g)} areas, {files[key]} MB", flush=True)
+    town = old.get("towns", {})
+    if "town" in only:
+        try:
+            more, town = build_towns()
+            rows += more
+        except Exception as e:
+            print(f"::warning::towns: {why(e)}", flush=True)
+            missing["towns"] = why(e)
+            rows += [r for r in before if r["l"] == "town"]   # the towns of the last build, if there are any
+        if town:
+            counts["town"] = town["count"]
+            files.update({f"town--{k}": v for k, v in town["mb"].items()})
+    with gzip.open(OUT / "rows.json.gz", "wt", encoding="utf-8") as f:
+        json.dump(rows, f, ensure_ascii=False, separators=(",", ":"))
+    info = {"built": datetime.now(timezone.utc).strftime("%Y%m%d%H%M"), "counts": counts, "files": {k: v for k, v in files.items() if (OUT / f"{k}.pmtiles").exists()}, "rows": len(rows),
+            "towns": town, "missing": missing, "partial": bool(missing), "notes": build.REPORT.get("notes", {}), "warnings": build.REPORT.get("warnings", [])}
+    (OUT / "info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1))
+    print("search rows:", len(rows), "| largest files:", Counter(build.shard_key(r["n"]) for r in rows).most_common(8))
+    print("files:", info["files"], "=", round(sum(info["files"].values())), "MB; missing:", missing or "nothing")
+
+
+# ---------------------------------------------------------------- merge
+def merge():
+    from search_index import norm, read, shard_key
+    from tilehead import write_bounds
+    bj = WEB / "build.json"
+    if not (OUT / "info.json").exists():
+        write_bounds(WEB)
+        return print("::warning::no world data to merge: towns, constituencies and postcode areas outside India are missing")
+    info = json.loads((OUT / "info.json").read_text())
+    for p in (WEB / "tiles").glob("*.pmtiles"):
+        if p.stem in MINE or p.stem == "zip":
+            p.unlink()
+    for key in info["files"]:
+        shutil.copy(OUT / f"{key}.pmtiles", WEB / "tiles" / f"{key}.pmtiles")
+    rows = json.loads(gzip.decompress((OUT / "rows.json.gz").read_bytes()))
+    folder, fresh = WEB / "search", defaultdict(list)
+    for r in rows:
+        k = shard_key(r["n"])
+        if len(k) >= 2:
+            fresh[k].append(r)
+    mine = lambda r: r["l"] in ("town", "zip") or f"{r['l']}--{r.get('v')}" in MINE
+    old = {p.stem for p in folder.glob("*.json") if not p.stem.startswith("~") and re.search(rb'"l":"(?:town|zip)"|"v":"(?:world|us|uk)"', gzip.decompress(b) if (b := p.read_bytes())[:2] == b"\x1f\x8b" else b)}
+    dropped = 0
+    for k in sorted(old | set(fresh)):
+        p = folder / f"{k}.json"
+        had = [r for r in (read(p) if p.exists() else []) if not mine(r)]
+        names = defaultdict(list)
+        for r in fresh[k]:
+            if r["l"] == "town":
+                names[norm(r["n"])].append(r)
+        keep = []
+        for r in had:   # a city that is now on the map as a town with its border doesn't need its dot in the search as well
+            inside = [t for t in names.get(norm(r["n"]), ()) if t["b"][0] - 0.02 <= r["c"][0] <= t["b"][2] + 0.02 and t["b"][1] - 0.02 <= r["c"][1] <= t["b"][3] + 0.02] if r["l"] == "spot" and r.get("k") == "city" else []
+            for t in inside:   # the dot is the centre of the town (directions go there), and the city list knows how big it is
+                t["c"], t["i"] = r["c"], min(t["i"], r["i"])
+            if inside:
+                dropped += 1
+            else:
+                keep.append(r)
+        if keep or fresh[k]:
+            p.write_text(json.dumps(keep + fresh[k], ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        elif p.exists():
+            p.unlink()
+    b = json.loads(bj.read_text())
+    have = {p.stem for p in (WEB / "tiles").glob("*.pmtiles")}
+    for lid, parts in FILES.items():
+        there = [p for p in parts if (f"{lid}--{p}" if p else lid) in have]
+        b["layers"] = [x for x in b["layers"] if x != lid] + ([lid] if there else [])
+        b.setdefault("parts", {}).pop(lid, None)
+        if any(there):
+            b["parts"][lid] = there
+    b.setdefault("counts", {}).update({"town": info["counts"].get("town", 0), "zip": sum(v for k, v in info["counts"].items() if k.startswith("zip--"))})
+    b["world"] = info["built"]
+    b["versions"] = {key: info["built"] for key in info["files"]}   # these files change at other times than the rest: the app adds this to their addresses
+    bj.write_text(json.dumps(b))
+    write_bounds(WEB)
+    print(f"world data of {info['built']} merged: {len(rows)} search rows, {sum(info['files'].values()):.0f} MB of tiles; {dropped} city dots replaced by towns; missing: {info['missing'] or 'nothing'}")
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1]
+    if cmd == "build":
+        make(sys.argv[2].split(",") if len(sys.argv) > 2 else None)
+    elif cmd == "merge":
+        merge()
+    else:
+        sys.exit(f"unknown command {cmd}: build or merge")

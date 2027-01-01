@@ -1,0 +1,171 @@
+/* What is known about a place: an article and a picture from Wikipedia, facts from Wikidata, weather and local time from
+   Open-Meteo. This file only asks and reads; app.js draws. Every function gives null when there is nothing, no connection, or
+   the service asks for a pause. Terms: Wikipedia text CC BY-SA 4.0 and Wikidata CC0 (at most 3 requests at a time, and a
+   pause when they say so); Open-Meteo CC BY 4.0, free for non-commercial use. */
+window.ABOUT = (() => {
+'use strict';
+// languages offered for the articles: code -> its own name
+const LANGS = { en: 'English', hi: 'हिन्दी', kn: 'ಕನ್ನಡ', ta: 'தமிழ்', te: 'తెలుగు', ml: 'മലയാളം', mr: 'मराठी', bn: 'বাংলা', gu: 'ગુજરાતી', pa: 'ਪੰਜਾਬੀ', or: 'ଓଡ଼ିଆ', as: 'অসমীয়া', ur: 'اردو', ne: 'नेपाली', si: 'සිංහල',
+  ar: 'العربية', cs: 'Čeština', da: 'Dansk', de: 'Deutsch', el: 'Ελληνικά', es: 'Español', fa: 'فارسی', fi: 'Suomi', fr: 'Français', he: 'עברית', hu: 'Magyar', id: 'Bahasa Indonesia', it: 'Italiano', ja: '日本語', ko: '한국어', ms: 'Bahasa Melayu',
+  nl: 'Nederlands', no: 'Norsk', pl: 'Polski', pt: 'Português', ro: 'Română', ru: 'Русский', sr: 'Српски', sv: 'Svenska', sw: 'Kiswahili', th: 'ไทย', tr: 'Türkçe', uk: 'Українська', vi: 'Tiếng Việt', zh: '中文' };
+const AGENT = { 'Api-User-Agent': 'EveryplaceMaps/1.9 (https://github.com/Ganeshbasavarajappa/allplace-maps)' };
+const qid = v => (v && /^Q?[1-9]\d*$/.test(String(v)) ? 'Q' + String(v).replace('Q', '') : null);
+
+/* ---- asking: at most three at a time; the last answers are kept; a pause when the service wants one */
+const kept = new Map(), waiting = [];
+let busy = 0, pauseUntil = 0;
+async function slot() { if (busy >= 3) await new Promise(r => waiting.push(r)); busy++; }
+function free() { busy--; waiting.shift()?.(); }
+function wiki(host, params) {
+  const url = `https://${host}/w/api.php?${new URLSearchParams({ format: 'json', formatversion: '2', origin: '*', ...params })}`;
+  if (!kept.has(url)) {
+    kept.set(url, (async () => {
+      if (Date.now() < pauseUntil) return null;
+      await slot();
+      try {
+        const r = await fetch(url, { headers: AGENT }).catch(() => fetch(url));
+        if (r.status === 429 || r.status === 503) { pauseUntil = Date.now() + 1000 * Math.max(5, +r.headers.get('retry-after') || 30); return null; }
+        return r.ok ? await r.json() : null;
+      } catch { return null; } finally { free(); }
+    })().then(v => { if (!v) kept.delete(url); return v; }));
+    if (kept.size > 80) kept.delete(kept.keys().next().value);
+  }
+  return kept.get(url);
+}
+async function plain(url) {   // Open-Meteo
+  if (!kept.has(url)) {
+    kept.set(url, fetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null).then(v => { if (!v) kept.delete(url); else setTimeout(() => kept.delete(url), 6e5); return v; }));   // ten minutes
+  }
+  return kept.get(url);
+}
+
+/* ---- Wikidata: names, the articles there are, and statements */
+async function entity(q, lang, brief) {   // brief: without the statements, which are long for a country
+  q = qid(q);
+  if (!q) return null;
+  const d = await wiki('www.wikidata.org', { action: 'wbgetentities', ids: q, props: brief ? 'descriptions|sitelinks' : 'labels|descriptions|claims|sitelinks', languages: [...new Set([lang, 'en', 'mul'])].join('|'), sitefilter: Object.keys(LANGS).map(l => `${l}wiki`).join('|') });
+  const e = d?.entities?.[q] || Object.values(d?.entities || {})[0];   // a merged item answers under its new number
+  return e && !('missing' in e) ? e : null;
+}
+const word = (o, lang) => (o?.[lang] || o?.en || o?.mul || Object.values(o || {})[0])?.value || '';
+async function names(ids, lang) {   // labels of up to 50 items
+  const list = [...new Set(ids)].slice(0, 50);
+  if (!list.length) return {};
+  const d = await wiki('www.wikidata.org', { action: 'wbgetentities', ids: list.join('|'), props: 'labels', languages: [...new Set([lang, 'en', 'mul'])].join('|') });
+  return Object.fromEntries(Object.entries(d?.entities || {}).map(([q, e]) => [q, word(e.labels, lang)]));
+}
+const year = t => { const m = /^([+-])0*(\d+)/.exec(t?.time || ''); return m && t.precision >= 9 ? `${m[2]}${m[1] === '-' ? ' BC' : ''}` : null; };
+const valueOf = s => (s.mainsnak?.snaktype === 'value' ? s.mainsnak.datavalue.value : null);
+const qualifier = (s, p) => s.qualifiers?.[p]?.[0]?.datavalue?.value;
+function best(e, p) {   // the statements that count: preferred ones, else normal ones that have not ended
+  const all = (e.claims?.[p] || []).filter(s => s.rank !== 'deprecated' && valueOf(s) != null), top = all.filter(s => s.rank === 'preferred');
+  return top.length ? top : all.filter(s => !s.qualifiers?.P582);
+}
+const INDIAN = /-(IN|PK|BD|NP)$/i.test(navigator.language || '') || /^Asia\/(Kolkata|Calcutta|Karachi|Dhaka|Kath?mandu)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '');   // as NUM in app.js
+const num = (n, d = 0) => Number(n).toLocaleString(INDIAN ? 'en-IN' : 'en-US', { maximumFractionDigits: d });
+const UNIT = { Q712226: 1, Q35852: 0.01, Q25343: 1e-6, Q232291: 2.589988, Q81292: 0.00404686 };   // to km²: km², hectare, m², square mile, acre
+const METRE = { Q11573: 1, Q828224: 1000, Q3710: 0.3048, Q253276: 1609.344 };
+const scaled = (s, units) => { const v = valueOf(s), k = units[(v.unit || '').split('/').pop()]; return k ? Math.abs(+v.amount) * k : null; };
+// what to show, in this order: [label, property, how to read it]
+const ITEMS = { P6: 'Head of government', P36: 'Seat or capital', P1435: 'Protected as', P84: 'Architect', P112: 'Founded by', P138: 'Named after', P149: 'Style', P825: 'Dedicated to', P140: 'Religion', P466: 'Used by', P177: 'Crosses', P4552: 'Mountain range', P201: 'Flows into or out of' };
+async function facts(e, lang) {   // [{k, v, small, url}] : plain text, escaped by the caller
+  const rows = [], put = (k, v, small = '', url = '') => { if (v) rows.push({ k, v, small, url }); };
+  const pop = best(e, 'P1082').map(s => ({ n: +valueOf(s).amount, y: +year(qualifier(s, 'P585')) || 0 })).sort((a, b) => b.y - a.y)[0];
+  if (pop?.n > 0) put('Population', num(pop.n), pop.y ? `In ${pop.y}` : '');
+  const area = best(e, 'P2046').map(s => scaled(s, UNIT)).find(x => x > 0);
+  if (area && !(pop == null && area < 0.0001)) put('Area', area >= 1 ? `${num(area, area < 100 ? 1 : 0)} km²` : `${num(area * 100, 1)} hectares`);
+  const wants = Object.keys(ITEMS).map(p => [p, best(e, p).slice(0, p === 'P1435' ? 2 : 3).map(s => valueOf(s).id).filter(Boolean)]).filter(([, ids]) => ids.length);
+  const label = await names(wants.flatMap(([, ids]) => ids), lang);
+  const named = p => (wants.find(w => w[0] === p)?.[1] || []).map(q => label[q]).filter(Boolean).join(', ');
+  put(ITEMS.P6, named('P6'));
+  put(ITEMS.P36, named('P36'));
+  const from = year(valueOf(best(e, 'P571')[0] || {})), open = year(valueOf(best(e, 'P1619')[0] || {}));
+  put('Founded or built', from);
+  if (open !== from) put('Opened', open);
+  for (const [k, p] of [['Height', 'P2048'], ['Length', 'P2043'], ['Drop', 'P2661']]) { const m = best(e, p).map(s => scaled(s, METRE)).find(x => x > 0); put(k, m >= 3000 ? `${num(m / 1000, 1)} km` : m ? `${num(m, m < 20 ? 1 : 0)} m` : ''); }
+  const seats = best(e, 'P1083')[0]; if (seats) put('Room for', `${num(valueOf(seats).amount)} people`);
+  const guests = best(e, 'P1174').map(s => ({ n: +valueOf(s).amount, y: +year(qualifier(s, 'P585')) || 0 })).sort((a, b) => b.y - a.y)[0];
+  if (guests?.n > 0) put('Visitors a year', num(guests.n), guests.y ? `In ${guests.y}` : '');
+  for (const p of ['P1435', 'P84', 'P149', 'P140', 'P825', 'P112', 'P138', 'P466', 'P177', 'P4552', 'P201']) put(ITEMS[p], named(p));
+  const text = p => [...new Set(best(e, p).map(valueOf).filter(x => typeof x === 'string'))];
+  const post = text('P281'), dial = text('P473'), plate = text('P395');
+  if (post.length && post.length <= 4) put('Postal code', post.join(', '));
+  if (dial.length && dial.length <= 3) put('Area code', dial.join(', '));
+  if (plate.length && plate.length <= 3) put('Number plates', plate.join(', '));
+  const site = text('P856').find(u => /^https?:\/\//.test(u));
+  if (site) put('Official website', site.replace(/^https?:\/\/(www\.)?|\/$/g, '').slice(0, 48), '', site);
+  return rows;
+}
+async function leaders(q, lang) {   // of a country, now: {head, gov}
+  const [a, b] = await Promise.all(['P35', 'P6'].map(p => wiki('www.wikidata.org', { action: 'wbgetclaims', entity: qid(q), property: p, props: '' })));
+  const ids = [best(a || {}, 'P35'), best(b || {}, 'P6')].map(l => l.slice(0, 2).map(s => valueOf(s).id).filter(Boolean)), label = await names(ids.flat(), lang);
+  const [head, gov] = ids.map(l => l.map(i => label[i]).filter(Boolean).join(' and '));
+  return head || gov ? { head, gov: gov === head ? '' : gov } : null;
+}
+const article = (e, lang) => { for (const l of [lang, 'en', ...Object.keys(LANGS)]) { const t = e?.sitelinks?.[`${l}wiki`]?.title; if (t) return { lang: l, title: t }; } return null; };
+const readable = e => Object.keys(LANGS).filter(l => e?.sitelinks?.[`${l}wiki`]);
+
+/* ---- Wikipedia: the beginning of an article with its picture */
+const PAGE = { prop: 'extracts|pageimages|info|pageprops|description', ppprop: 'wikibase_item|disambiguation', exintro: '1', explaintext: '1', exchars: '700', piprop: 'thumbnail|name', pithumbsize: '480', pilicense: 'free', inprop: 'url', redirects: '1' };
+function shorten(t, n = 420) {   // whole sentences
+  t = String(t || '').replace(/\s*\([^()]*(?:\([^()]*\)[^()]*)*\)/, m => (m.length > 60 ? '' : m)).replace(/\s+/g, ' ').replace(/(\.\.\.|…)$/, '').trim();   // a long first bracket holds only names in other scripts
+  if (t.length <= n) return t;
+  let at = 0;
+  for (const m of t.slice(0, n).matchAll(/[.!?](?=\s)|[।。]/g)) if (!/(?:^|[\s(])(?:St|Mt|Dr|No|Nos|c|ca|approx|lit|[A-Z])$/.test(t.slice(0, m.index))) at = m.index + 1;   // not after "St." or an initial
+  return at > 80 ? t.slice(0, at) : `${t.slice(0, n).replace(/\s+\S*$/, '')}…`;
+}
+function pageOf(p, lang) {
+  if (!p || p.missing || p.pageprops?.disambiguation !== undefined) return null;
+  return { lang, title: p.title, text: shorten(p.extract), about: p.description || '', url: p.fullurl || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(p.title)}`, q: p.pageprops?.wikibase_item || null,
+    pic: /^https:\/\/upload\.wikimedia\.org\//.test(p.thumbnail?.source || '') ? { src: p.thumbnail.source, w: p.thumbnail.width, h: p.thumbnail.height, page: `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(p.pageimage || '')}` } : null };
+}
+async function page(lang, title) {
+  const d = await wiki(`${lang}.wikipedia.org`, { action: 'query', titles: title, ...PAGE });
+  return pageOf(d?.query?.pages?.[0], lang);
+}
+const fold = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '');
+function km(a, b) { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r; return 6371 * Math.hypot(x, y); }
+// articles about places around a point, nearest first
+async function around(ll, lang, radius = 5000, count = 30) {
+  const d = await wiki(`${lang}.wikipedia.org`, { action: 'query', generator: 'geosearch', ggscoord: `${ll.lat.toFixed(4)}|${ll.lng.toFixed(4)}`, ggsradius: String(Math.min(10000, radius)), ggslimit: String(count), prop: 'description|coordinates|pageprops|pageimages', colimit: '50', pilimit: '50', piprop: 'thumbnail', pithumbsize: '120', pilicense: 'free', ppprop: 'wikibase_item' });
+  if (!d) return null;
+  return (d.query?.pages || []).filter(p => p.coordinates?.[0]).map(p => ({ title: p.title, about: p.description || '', q: p.pageprops?.wikibase_item || null, lang, ll: { lat: p.coordinates[0].lat, lng: p.coordinates[0].lon }, d: km(ll, { lat: p.coordinates[0].lat, lng: p.coordinates[0].lon }), pic: /^https:\/\/upload\.wikimedia\.org\//.test(p.thumbnail?.source || '') ? p.thumbnail.source : '' })).sort((a, b) => a.d - b.d);
+}
+// a place whose Wikidata number is not known: the article near it whose title is its name ("Hebbal", "Hebbal, Bengaluru")
+async function seek(name, ll, lang) {
+  const n = fold(name);
+  if (n.length < 3) return null;
+  for (const l of [...new Set([lang, 'en'])]) {
+    const list = await around(ll, l, 10000, 50);
+    const hit = (list || []).find(p => fold(p.title) === n || fold(p.title.split(/[,(]/)[0]) === n);
+    if (hit) return hit;
+    const d = await wiki(`${l}.wikipedia.org`, { action: 'query', titles: name, prop: 'coordinates|pageprops', ppprop: 'wikibase_item|disambiguation', redirects: '1' });   // its article's point may lie further off
+    const p = d?.query?.pages?.[0], c = p?.coordinates?.[0];
+    if (c && p.pageprops?.disambiguation === undefined && km(ll, { lat: c.lat, lng: c.lon }) < 40) return { title: p.title, q: p.pageprops?.wikibase_item || null, lang: l, ll: { lat: c.lat, lng: c.lon } };
+  }
+  return null;
+}
+
+/* ---- Open-Meteo: weather, air and local time */
+const SKY = { 0: 'clear sky', 1: 'mostly clear', 2: 'partly cloudy', 3: 'cloudy', 45: 'fog', 48: 'freezing fog', 51: 'light drizzle', 53: 'drizzle', 55: 'heavy drizzle', 56: 'freezing drizzle', 57: 'freezing drizzle', 61: 'light rain', 63: 'rain', 65: 'heavy rain', 66: 'freezing rain', 67: 'freezing rain',
+  71: 'light snow', 73: 'snow', 75: 'heavy snow', 77: 'snow grains', 80: 'light showers', 81: 'showers', 82: 'violent showers', 85: 'snow showers', 86: 'heavy snow showers', 95: 'thunderstorm', 96: 'thunderstorm with hail', 99: 'thunderstorm with hail' };
+const AIR = [[50, 'good'], [100, 'moderate'], [150, 'unhealthy for sensitive people'], [200, 'unhealthy'], [300, 'very unhealthy'], [1e9, 'hazardous']];
+async function weather(ll) {   // the spot is rounded to about 1 km before it is sent
+  const at = `latitude=${ll.lat.toFixed(2)}&longitude=${ll.lng.toFixed(2)}&timezone=auto`;
+  const airP = plain(`https://air-quality-api.open-meteo.com/v1/air-quality?${at}&current=us_aqi`);
+  const w = await plain(`https://api.open-meteo.com/v1/forecast?${at}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&forecast_days=1`);
+  if (!w?.current) return null;
+  const aqi = (await airP)?.current?.us_aqi, d = w.daily || {}, n = Math.round;
+  return { zone: w.timezone, shift: w.utc_offset_seconds, temp: n(w.current.temperature_2m), sky: SKY[w.current.weather_code] || '', hi: n(d.temperature_2m_max?.[0]), lo: n(d.temperature_2m_min?.[0]), rain: d.precipitation_probability_max?.[0],
+    rise: d.sunrise?.[0]?.slice(11, 16), set: d.sunset?.[0]?.slice(11, 16), aqi: aqi == null ? null : n(aqi), air: aqi == null ? '' : AIR.find(([x]) => aqi <= x)[1] };
+}
+function clock(zone) {   // the time there now, and how far it is from here
+  try {
+    const now = new Date(), text = new Intl.DateTimeFormat('en-IN', { timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+    const off = z => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: z, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(now).map(x => [x.type, +x.value])); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) / 6e4; };
+    const min = off(zone) - off(Intl.DateTimeFormat().resolvedOptions().timeZone), h = Math.floor(Math.abs(min) / 60), m = Math.abs(min) % 60;
+    return { text, diff: min ? `${h ? `${h} h` : ''}${h && m ? ' ' : ''}${m ? `${m} min` : ''} ${min > 0 ? 'ahead of' : 'behind'} you` : '' };
+  } catch { return null; }
+}
+return { LANGS, qid, entity, names, facts, leaders, article, readable, page, around, seek, weather, clock, word, shorten };
+})();

@@ -16,7 +16,9 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: "23 2 3 * *"   # monthly refresh of the open data
+    # New data once a month: the month is part of the cache keys, so the other runs only ask again for sources that were down, and
+    # keep the caches in use (GitHub deletes one that nobody has read for a week, and the older copies of every source are in there).
+    - cron: "23 2 */5 * *"
 
 permissions:
   contents: read
@@ -32,7 +34,7 @@ defaults:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 280
     env:
       VILLAGE_STATES: ${{ inputs.villages || 'ALL' }}
       POLICE_STATES: ${{ inputs.police || 'ALL' }}
@@ -48,7 +50,21 @@ jobs:
         run: |
           echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
           opts=$(printf '%s-%s' "$VILLAGE_STATES" "$POLICE_STATES" | tr -c 'A-Za-z0-9-' '_')
-          echo "key=data-${{ hashFiles('pipeline/build.py', 'pipeline/requirements.txt', 'config/layers.json') }}-$(date -u +%Y-%m)-$opts" >> "$GITHUB_OUTPUT"
+          # the part of layers.json that the data depends on: a new label or colour needs no rebuild
+          python3 - >> "$GITHUB_OUTPUT" <<'EOF'
+          import hashlib, json
+          c = json.load(open("config/layers.json"))
+          looks = {"label", "color", "width", "dash", "labels", "attribution", "minzoom", "on", "where", "draw", "view"}
+          data = [[k, {a: b for a, b in l.items() if a not in looks}] for k in ("levels", "overlays", "places") for l in c[k]]
+          digest = lambda keep: hashlib.sha256(json.dumps([x for x in data if keep(x[1])], sort_keys=True).encode()).hexdigest()[:12]
+          print("layers=" + digest(lambda l: "made_by" not in l))
+          print("abroad=" + digest(lambda l: l["id"] in ("town", "pc", "ac", "ward", "zip")))
+          EOF
+          echo "opts=$opts" >> "$GITHUB_OUTPUT"
+
+      - name: Data cache key
+        id: key
+        run: echo "data=data-${{ hashFiles('pipeline/build.py', 'pipeline/requirements.txt') }}-${{ steps.ver.outputs.layers }}-${{ steps.ver.outputs.month }}-${{ steps.ver.outputs.opts }}" >> "$GITHUB_OUTPUT"
 
       # Each successful build is saved under <key>-<run id>; restore takes the newest one with the same key.
       - name: Restore previously built data
@@ -60,8 +76,8 @@ jobs:
             web/search
             web/shapes
             web/build.json
-          key: ${{ steps.ver.outputs.key }}-${{ github.run_id }}
-          restore-keys: ${{ steps.ver.outputs.key }}-
+          key: ${{ steps.key.outputs.data }}-${{ github.run_id }}
+          restore-keys: ${{ steps.key.outputs.data }}-
 
       - name: Decide whether to rebuild
         id: need
@@ -82,12 +98,31 @@ jobs:
         id: places
         run: echo "build=${{ (!startsWith(steps.spots.outputs.cache-matched-key, format('spots-{0}-{1}-', hashFiles('pipeline/spots.py', 'pipeline/requirements.txt'), steps.ver.outputs.month)) || inputs.rebuild) && 'yes' || 'no' }}" >> "$GITHUB_OUTPUT"
 
+      # Towns, constituencies and postcode areas outside India (pipeline/world.py): also their own cache.
+      - name: Restore the world data
+        id: world
+        uses: actions/cache/restore@v4
+        with:
+          path: build/world
+          key: world-${{ hashFiles('pipeline/world.py', 'pipeline/requirements.txt') }}-${{ steps.ver.outputs.abroad }}-${{ steps.ver.outputs.month }}-${{ github.run_id }}
+          restore-keys: |
+            world-${{ hashFiles('pipeline/world.py', 'pipeline/requirements.txt') }}-${{ steps.ver.outputs.abroad }}-${{ steps.ver.outputs.month }}-
+            world-
+
+      - name: Decide whether to make the world data again
+        id: abroad
+        run: |
+          fresh=${{ startsWith(steps.world.outputs.cache-matched-key, format('world-{0}-{1}-{2}-', hashFiles('pipeline/world.py', 'pipeline/requirements.txt'), steps.ver.outputs.abroad, steps.ver.outputs.month)) }}
+          again=${{ inputs.rebuild || false }}
+          if [ "${{ github.event_name }}" = schedule ] && grep -q '"partial": true' build/world/info.json 2>/dev/null; then again=true; fi
+          if [ "$fresh" = true ] && [ "$again" = false ]; then echo "build=no"; else echo "build=yes"; fi >> "$GITHUB_OUTPUT"
+
       - name: Install system tools
-        if: steps.need.outputs.build == 'yes' || steps.places.outputs.build == 'yes'
+        if: steps.need.outputs.build == 'yes' || steps.places.outputs.build == 'yes' || steps.abroad.outputs.build == 'yes'
         run: sudo apt-get update -q && sudo apt-get install -y -q p7zip-full build-essential libsqlite3-dev zlib1g-dev
 
       - name: Cache tippecanoe
-        if: steps.need.outputs.build == 'yes' || steps.places.outputs.build == 'yes'
+        if: steps.need.outputs.build == 'yes' || steps.places.outputs.build == 'yes' || steps.abroad.outputs.build == 'yes'
         id: tc
         uses: actions/cache@v4
         with:
@@ -95,14 +130,14 @@ jobs:
           key: tippecanoe-${{ runner.os }}-v1
 
       - name: Build tippecanoe
-        if: (steps.need.outputs.build == 'yes' || steps.places.outputs.build == 'yes') && steps.tc.outputs.cache-hit != 'true'
+        if: (steps.need.outputs.build == 'yes' || steps.places.outputs.build == 'yes' || steps.abroad.outputs.build == 'yes') && steps.tc.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 https://github.com/felt/tippecanoe.git /tmp/tc
           make -C /tmp/tc -j"$(nproc)"
           mkdir -p ~/tippecanoe-bin && cp /tmp/tc/tippecanoe /tmp/tc/tile-join ~/tippecanoe-bin/
 
       - uses: actions/setup-python@v5
-        if: steps.need.outputs.build == 'yes' || steps.places.outputs.build == 'yes'
+        if: steps.need.outputs.build == 'yes' || steps.places.outputs.build == 'yes' || steps.abroad.outputs.build == 'yes'
         with:
           python-version: "3.12"
           cache: pip
@@ -125,7 +160,7 @@ jobs:
             web/search
             web/shapes
             web/build.json
-          key: ${{ steps.ver.outputs.key }}-${{ github.run_id }}
+          key: ${{ steps.key.outputs.data }}-${{ github.run_id }}
 
       - name: Build the places data
         id: mkspots
@@ -144,17 +179,42 @@ jobs:
           path: build/spots
           key: spots-${{ hashFiles('pipeline/spots.py', 'pipeline/requirements.txt') }}-${{ steps.ver.outputs.month }}-${{ github.run_id }}
 
+      - name: Build the world data
+        id: mkworld
+        if: steps.abroad.outputs.build == 'yes'
+        timeout-minutes: 150   # a server that hangs must not cost the deploy
+        continue-on-error: true
+        run: |
+          export PATH="$HOME/tippecanoe-bin:$PATH"
+          pip install -q -r pipeline/requirements.txt
+          mkdir -p build
+          rm -rf build/clean build/raw/LGD_Villages.parquet build/raw/*.7z build/raw/*.d   # room for the outlines of every town
+          df -h / | tail -1
+          if python pipeline/world.py build 2>&1 | tee build/world-log.txt; then echo "ok=yes" >> "$GITHUB_OUTPUT"
+          else echo "::warning::World data not built: an older copy is used if there is one"; fi
+
+      # Kept even when a source was down (info.json says which): the others need not be downloaded again, and the scheduled run tries it again.
+      - name: Save the world data for later runs
+        if: steps.mkworld.outputs.ok == 'yes'
+        uses: actions/cache/save@v4
+        with:
+          path: build/world
+          key: world-${{ hashFiles('pipeline/world.py', 'pipeline/requirements.txt') }}-${{ steps.ver.outputs.abroad }}-${{ steps.ver.outputs.month }}-${{ github.run_id }}
+
       - name: Collect the build report
         if: always()
         run: |
+          rm -rf build/raw build/clean   # room for the site
           mkdir -p report
           if [ -f build/report.md ]; then cp build/report.md report/; else echo "No data build in this run (cached data reused, or the build stopped early - see log-tail.txt)." > report/report.md; fi
           if [ -f build/log.txt ]; then tail -n 300 build/log.txt > report/log-tail.txt; fi
           if [ -f build/spots-log.txt ]; then cp build/spots-log.txt report/; fi
           if [ -f build/spots/info.json ]; then cp build/spots/info.json report/spots-info.json; fi
+          if [ -f build/world-log.txt ]; then cp build/world-log.txt report/; fi
+          if [ -f build/world/info.json ]; then cp build/world/info.json report/world-info.json; fi
           if [ -f web/build.json ]; then cp web/build.json report/; fi
           du -sh web/tiles web/search web/shapes > report/sizes.txt 2>/dev/null || true
-          ls -l web/tiles >> report/sizes.txt 2>/dev/null || true
+          ls -l web/tiles build/world build/spots >> report/sizes.txt 2>/dev/null || true
           echo "run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} | build job status: ${{ job.status }} | commit ${{ github.sha }} | rebuilt: ${{ steps.need.outputs.build }}" > report/RUN.txt
 
       - uses: actions/upload-artifact@v4
@@ -170,6 +230,7 @@ jobs:
           bash pipeline/fetch_fonts.sh
           python3 pipeline/emergency_numbers.py web/emergency.json || echo "::warning::Emergency numbers not updated (SOS falls back to 112)"
           python3 pipeline/spots.py merge || { echo "::error::Places could not be added to the search"; exit 1; }
+          python3 pipeline/world.py merge || { echo "::error::World data could not be added"; exit 1; }   # after the places: a city with a border takes over its dot
           sed -i -E "s#(ganeshbasavarajappa\.github\.io/)[A-Za-z0-9_.-]+/#\1${GITHUB_REPOSITORY#*/}/#g" web/index.html   # links follow the repository's name
           python3 pipeline/search_index.py web/search || echo "::warning::Sound-alike search index not made (search still works as typed)"
           sudo apt-get install -y -q librsvg2-bin >/dev/null || { sudo apt-get update -q >/dev/null && sudo apt-get install -y -q librsvg2-bin >/dev/null; }
