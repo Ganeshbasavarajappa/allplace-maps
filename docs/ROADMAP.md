@@ -69,6 +69,13 @@
 - [x] The app opens only the border files that cover the place on screen
 - [ ] More countries with constituencies, wards and postcode areas: needs open data for each (Nepal, Bangladesh, Pakistan, Sri Lanka, Italy, Mexico, South Africa …)
 
+## v1.10 (January 2027): more on every card
+- [x] Famous places of a country, a state, and a district of India, the best known first
+- [x] Public holidays of the next months and the exchange rate with your own money, renewed at every deploy
+- [x] The weather of the next six days; strong winds; waves, wind and water temperature at sea
+- [x] An article and the official website on every country's card
+- [x] South Africa's wards of 2026, postcode areas of the Netherlands and Australia, Australia's state electoral divisions
+
 ## Next (each is a GitHub issue)
 0. **Streets, shops and addresses in From / To**: needs a geocoder whose terms allow it (Photon and Nominatim could not be tested yet)
 1. **Accounts and sync** (#10): needs the owner's Supabase project.

@@ -26,16 +26,21 @@ for f in ne["features"]:
     shapes.setdefault(p.get("ISO_A3_EH"), (p, bbox(f["geometry"])))
 out = []
 for c in sorted(facts, key=lambda c: c["name"]["common"]):
-    if c["cca3"] == "ATA":
+    if c["cca3"] == "ATA" or (c["cca2"].startswith("X") and c["cca2"] != "XK"):   # what ISO lists, and Kosovo
         continue
     p, box = shapes.get(c["cca3"]) or shapes.get({"UNK": "KOS", "XKX": "KOS"}.get(c["cca3"])) or ({}, None)
     idd = c.get("idd") or {}
+    first = {"PS": "ILS", "EH": "MAD", "CK": "NZD"}.get(c["cca2"])   # the one in people's pockets
+    if first in (c.get("currencies") or {}):
+        c["currencies"] = {first: c["currencies"][first], **c["currencies"]}
+    if c["cca2"] == "ZW":   # nine are allowed there: its own and the one most used
+        c["currencies"] = {k: v for k, v in sorted(c["currencies"].items(), reverse=True) if k in ("ZWG", "USD")}
     suf = idd.get("suffixes") or []
     row = {"c": c["cca2"], "a": c["cca3"], "n": c["name"]["common"], "o": c["name"]["official"], "m": p.get("NAME") or "",
            "cap": ", ".join(c.get("capital") or []), "r": c.get("region") or "", "s": c.get("subregion") or "",
            "cur": [f"{v['name']} ({v['symbol']})" if v.get("symbol") else v["name"] for v in (c.get("currencies") or {}).values()][:3],
-           "lang": list((c.get("languages") or {}).values())[:12], "area": round(c.get("area") or 0), "nb": c.get("borders") or [],
-           "tel": (idd.get("root") or "") + (suf[0] if len(suf) == 1 else ""), "un": bool(c.get("unMember")), "ind": bool(c.get("independent")), "sea": not c.get("landlocked"),
+           "cu": list(c.get("currencies") or {})[:3], "lang": list((c.get("languages") or {}).values())[:12], "area": round(c.get("area") or 0), "nb": c.get("borders") or [],
+           "tel": (idd.get("root") or "") + (suf[0] if len(suf) == 1 else ""), "un": bool(c.get("unMember") or c.get("unRegionalGroup")), "ind": bool(c.get("independent")), "sea": not c.get("landlocked"),
            "alt": sorted({x for x in [*(c.get("altSpellings") or []), *(v["common"] for v in (c["name"].get("native") or {}).values()), p.get("NAME_HI") or ""]
                           if len(x) > 2 and x != c["name"]["common"]})[:8]}
     if p.get("POP_EST"):

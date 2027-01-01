@@ -8,6 +8,7 @@ setup: tests/test_app.py's, then
   WORLD_SAMPLE=1 OVERTURE_RELEASE=2026-12-16.0 python pipeline/world.py build
 run: python tests/test_world.py"""
 import asyncio, io, json, re, subprocess, sys, time
+from datetime import date, timedelta
 from urllib.parse import parse_qs, urlparse
 from PIL import Image
 from playwright.async_api import async_playwright
@@ -65,8 +66,9 @@ PAGES = {
 NEAR = [  # title, description, lat, lng
     ("Kinkaku-ji", "Zen Buddhist temple in Kyoto, Japan", 35.0394, 135.7292), ("Nijō Castle", "castle in Kyoto", 35.0142, 135.7481), ("<b>Odd & title</b>", "a \"test\" of escaping", 35.06, 135.75),
     ("Holborn and St Pancras (UK Parliament constituency)", "Parliamentary constituency in the United Kingdom", 51.541, -0.141)]
-WEATHER = {"timezone": "Asia/Tokyo", "utc_offset_seconds": 32400, "current": {"temperature_2m": 4.6, "weather_code": 61},
-           "daily": {"temperature_2m_max": [9.2], "temperature_2m_min": [1.1], "precipitation_probability_max": [70], "sunrise": ["2027-01-01T07:05"], "sunset": ["2027-01-01T16:56"]}}
+WEATHER = {"timezone": "Asia/Tokyo", "utc_offset_seconds": 32400, "current": {"temperature_2m": 4.6, "weather_code": 61, "wind_speed_10m": 31.2, "wind_gusts_10m": 55.4, "wind_direction_10m": 230},
+           "daily": {"time": [f"2027-01-0{i}" for i in range(1, 8)], "weather_code": [61, 0, 2, 3, 45, 73, 95], "temperature_2m_max": [9.2, 10.4, 11, 12, 13, -3.6, 15], "temperature_2m_min": [1.1, 2, 3, 4, 5, -9.9, 7],
+                     "precipitation_probability_max": [70, 0, 10, 20, 30, 40, 50], "sunrise": ["2027-01-01T07:05"] * 7, "sunset": ["2027-01-01T16:56"] * 7}}
 
 
 async def outside(pg, broken=False):
@@ -80,10 +82,12 @@ async def outside(pg, broken=False):
         give = lambda d: r.fulfill(status=200, headers={"access-control-allow-origin": "*", "content-type": "application/json"}, body=json.dumps(d, ensure_ascii=False))
         if u.netloc == "api.open-meteo.com":
             return await give(WEATHER)
+        if u.netloc == "marine-api.open-meteo.com":
+            return await give({"current": {"wave_height": 1.24, "wave_period": 6.4, "sea_surface_temperature": 27.6}})
         if u.netloc == "air-quality-api.open-meteo.com":
             return await give({"current": {"us_aqi": 62}})
         if u.netloc == "www.wikidata.org" and q["action"] == "wbgetclaims":
-            return await give({"claims": {q["property"]: [item({"P35": "Q906", "P6": "Q907"}[q["property"]])]}})
+            return await give({"claims": {q["property"]: [text("https://www.japan.go.jp/") if q["property"] == "P856" else item({"P35": "Q906", "P6": "Q907"}[q["property"]])]}})
         if u.netloc == "www.wikidata.org":
             return await give({"entities": {i: E.get(i, {"id": i, "missing": ""}) for i in q["ids"].split("|")}})
         lang = u.netloc.split(".")[0]
@@ -97,13 +101,16 @@ async def outside(pg, broken=False):
             return await give({"query": {"pages": [{"title": t, "missing": True}]}})
         return await give({"query": {"pages": [{"pageid": 1, "title": t, "extract": got[0], "fullurl": f"https://{lang}.wikipedia.org/wiki/{t}", "pageprops": {"wikibase_item": got[1]},
                                                 **({"thumbnail": {"source": "https://upload.wikimedia.org/p.jpg", "width": 480, "height": 640}, "pageimage": "Some_picture.jpg"} if got[2] else {})}]}})
-    await pg.route(re.compile(r"https://([a-z]+\.wikipedia|www\.wikidata)\.org/|https://(air-quality-)?api\.open-meteo\.com/"), answer)
+    await pg.route(re.compile(r"https://([a-z]+\.wikipedia|www\.wikidata)\.org/|https://((air-quality|marine)-)?api\.open-meteo\.com/"), answer)
     im = io.BytesIO(); Image.linear_gradient("L").resize((120, 160)).convert("RGB").save(im, "JPEG")
     await pg.route("https://upload.wikimedia.org/**", lambda r: r.fulfill(status=200, content_type="image/jpeg", body=im.getvalue()))
 
 
 async def main():
     OUT.mkdir(exist_ok=True)
+    day = lambda n: (date.today() + timedelta(days=n)).isoformat()   # what pipeline/today.py makes
+    (ROOT / "web/holidays.json").write_text(json.dumps({"JP": [[day(-40), "Long Past Day"], [day(3), "Coming of Age Day"], [day(30), "Foundation <b>Day</b>"], [day(60), "Third"], [day(90), "Fourth"], [day(120), "Fifth"]]}))
+    (ROOT / "web/rates.json").write_text(json.dumps({"date": "2027-01-01", "usd": {"USD": 1, "INR": 93.668, "JPY": 162.98, "EUR": 0.94864}}))
     for cmd in (["spots.py", "merge"], ["world.py", "merge"], ["search_index.py", "web/search"], ["pack.py", "web"]):
         subprocess.run([sys.executable, f"pipeline/{cmd[0]}", *cmd[1:]], check=True, cwd=ROOT)
     srv = subprocess.Popen([sys.executable, str(ROOT / "pipeline/serve.py"), str(PORT)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -153,6 +160,9 @@ async def main():
             check(("No article found" in a or "About" in a) and await pg.is_hidden("#panel"), f"another area around the spot can be picked, and nothing else opens: {a[:120]!r}")
             await pg.select_option("#aboutBox [data-lang]", "en") if await pg.locator("#aboutBox [data-lang]").count() else await pg.evaluate("localStorage.setItem('bm.lang', '\"en\"')")
             check(not any("village--" in f or "taluk" in f or "panchayat--" in f for f in files), f"none of India's detailed border files is opened for a place in Japan: {sorted({f.split('/')[-1].split('?')[0] for f in files})}")
+            check("Wind 31 km/h from the south-west, gusts 55 km/h" in t and "aves" not in t, "a strong wind is mentioned")
+            s = await spot("sea", "9.95,76.10", 9, None); await pg.wait_for_timeout(1500); s = await sheet()
+            check("Waves about 1.2 m, one every 6 s · wind 31 km/h" in s and "water 28 °C · not for navigation" in s and "sea" in s.split("\n")[0].lower(), f"at sea: waves, wind and water: {s[:420]!r}")
             # ---- near this spot: places with an article
             await pg.evaluate("localStorage.setItem('bm.lang', '\"en\"')"); await spot("near", "35.05,135.75")
             await pg.click("[data-act=near]"); n = await sheet("#panel"); check("around Kyoto" in n, f"Nearby around the tapped spot: {n[:120]!r}")
@@ -174,6 +184,7 @@ async def main():
             r = await find("kolar"); check("Karnataka" in r[0], f"India's places keep their rank: {r[:2]}")
             for q in ("WC1E 6BT", "wc1e", "wc1"):
                 r = await find(q); check(len(r) == 1 and r[0].startswith("WC1Postcode area") and "London West Central" in r[0], f"a postcode in the search: {q} → {r[:2]}")
+            r = await find("1012 ab"); check(len(r) == 1 and "Netherlands" in r[0], f"a Dutch postcode: {r[:2]}")
             r = await find("京都1区"); check("Kyoto 1st district" in r[0], f"a constituency by its own name: {r[:1]}")
             # ---- an area opened from the search has its article too
             await find("kyoto, japan"); await pg.click("#results li:has-text('Town')"); await pg.wait_for_selector("#aboutBox .wiki", timeout=20000); await pg.wait_for_timeout(800); t = await sheet(); await pg.screenshot(path=OUT / "world_town.png")
@@ -184,19 +195,32 @@ async def main():
             check("UK Parliament constituency" in t and "Holborn and St Pancras" in t and "Council ward" in t and "King's Cross" in t and "Camden" in t, f"London: {t[:420]!r}")
             check("Postcode district\nWC1" in t and "London West Central: Bloomsbury" in t and "border approximate" in t, "the first part of its postcode")
             check(await pg.locator("#sheet .row:has-text('UK Parliament constituency') .dl").count() == 0, "no download button where there is no file")
+            t = await spot("cape", "-33.935,18.415", 12, None); check("Municipal ward\nCity of Cape Town Ward 77" in t, f"a ward in South Africa: {t[:200]!r}")
+            t = await spot("syd", "-33.865,151.21", 12, None); check("State electoral division\nSydney" in t and "Federal electoral division\nSydney" in t and "2000" in t, f"Sydney: {t[:300]!r}")
             t = await spot("il", "39.80,-89.65", 11, None)
             check("Illinois 13th District" in t and "Congressional district" in t and "State House District 95" in t and "State Senate District 48" in t and "62701" in t and "Springfield" in t.split("\n")[0], f"Springfield, Illinois: {t[:520]!r}")
             check("°F" in t, "degrees Fahrenheit in the USA")
             t = await spot("koeln", "50.935,6.97", 12); check("Deutz" in t.split("\n")[0] and "Cologne Köln" in t and "Rural district\nRheinkreis" in t, f"a municipality, the city and the county around it, a row each: {t[:260]!r}")
+            check(await pg.locator('#sheet a[href="https://e-justice.europa.eu/topics/registers-business-insolvency-land/land-registers-eu-countries/de_en"]').count() == 1, "a link to the land register in the EU")
             check("Köln I" in t and "50679" in t and "Postcode area (PLZ)" in t and "Köln ist mit" in t, "constituency, postcode area, and the German article when there is no English one")
             await pg.goto(url("pc", "map=6/51/0")); await pg.wait_for_timeout(2500); await find("holborn and"); await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#aboutBox .wiki", timeout=20000); t = await sheet()
             check("Parliament constituency in United Kingdom" in t and "is a parliamentary constituency" in t, f"a constituency from the search, its article found by name: {t[:260]!r}")
             # ---- a country's card
             await pg.goto(url("jp", "map=4/36/138")); await pg.wait_for_timeout(2500); await find("japan"); await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#factBox .row", timeout=20000); await pg.wait_for_timeout(1500); t = await sheet()
             await pg.evaluate("document.querySelector('#grip').click()"); await pg.evaluate("document.querySelector('#factBox').scrollIntoView()"); await pg.wait_for_timeout(400); await pg.screenshot(path=OUT / "world_country.png")
-            for want in ("In Tokyo now", "Drives on the left", "Naruhito", "National Diet", "Mount Fuji 3,776 m", "Life expectancy", "$46,100", ".jp", "26 sites", "Kimigayo", "January 2026", "3 h 30 min ahead of you", "100 volts", "Plug types A (two flat pins), B (", "Japan is an island country"):
+            for want in ("In Tokyo now", "Drives on the left", "Naruhito", "National Diet", "Mount Fuji 3,776 m", "Life expectancy", "$46,100", ".jp", "26 sites", "Kimigayo", "January 2026", "3 h 30 min ahead of you", "100 volts", "Plug types A (two flat pins), B (", "Japan is an island country", "Coming of Age Day", "Foundation <b>Day</b>",
+                         "10 JPY = 5.75 INR", "1 INR = 1.74 JPY · mid-market rate of 1 Jan", "japan.go.jp"):
                 check(want in t, f"Japan's card: {want}")
+            check("Long Past Day" not in t and "Fifth" not in t, "only the next four holidays")
+            w = await pg.locator("#factBox .week li").all_inner_texts(); check(len(w) == 6 and w[0].split() == ["Sat", "☀️", "10°", "2°", "0%"] and "-4°" in w[4], f"the next six days in Tokyo: {w}")
             check("In 2001" not in t and await pg.locator("#aboutBox [data-about]").count() == 0 and await pg.locator("#aboutBox [data-lang]").count() == 1, "the article of a country: text and languages, its facts are in the card already")
+            # ---- famous places: of a country, a state, a district of India
+            await pg.goto(url("fr", "map=5/47/2")); await pg.wait_for_timeout(2500); await find("france"); await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#sightBox button", timeout=20000); t = await sheet("#sightBox")
+            check("Famous places in France" in t and t.find("Eiffel Tower") < t.find("Louvre Museum"), f"the best-known places of a country: {t!r}")
+            await pg.screenshot(path=OUT / "world_sights.png"); await pg.click("#sightBox button:has-text('Louvre')"); await pg.wait_for_function("document.querySelector('#sheet .sh-title')?.textContent.includes('Louvre')", timeout=10000); check("poi=spot:" in await pg.evaluate("location.hash"), "one of them opens")
+            for q, pick, want in (("karnataka", "State", "Kolaramma Temple"), ("kolar", "District", "Kolaramma Temple"), ("paris", "State", "Eiffel Tower")):
+                await pg.goto(url("s" + q, "map=6/14/77")); await pg.wait_for_timeout(2500); await find(q); await pg.click(f"#results li:has(.tag:text('{pick}'))"); await pg.wait_for_selector("#sightBox button", timeout=20000)
+                t = await sheet("#sightBox"); check(want in t and ("Jog Falls" in t) == (q == "karnataka"), f"famous places of {q}: {t[:200]!r}")
             await pg.goto(url("ind", "map=4/22/79")); await pg.wait_for_timeout(2500); await find("india"); await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#factBox .row", timeout=20000); t = await sheet()
             check("Lok Sabha: 543 seats" in t and "112 all emergencies" in t and "230 or 240 volts" in t and "C (two thin round pins), D (three round pins), M (" in t and "28 states and 8 union territories" in t, "India's card")
             # ---- the chip: taluks and villages are India's, towns are the others'

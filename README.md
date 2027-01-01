@@ -11,13 +11,13 @@
 - **Download a border** as KML (opens in Google Earth or Google My Maps) or GeoJSON, for districts, taluks, constituencies, police stations and wards.
 - **Share a link** to a spot or a boundary, **save places** on your device, and **measure** distance and area (in km², hectares, acres and guntas).
 - **Sea borders.** Territorial sea (12 nautical miles), contiguous zone (24 nm), Exclusive Economic Zone (200 nm) and the boundary lines between countries, such as the India–Sri Lanka line in the Palk Strait, with treaty years. Tap the sea to see whose waters it is, or "High seas" beyond every country's zone.
-- **Every country in depth.** Outside India a tap gives the town or municipality with its population, the county, the state in its own language, the postal code, and the constituency: parliament seats in 14 countries, state legislature districts in the USA, council wards in the UK, postcode areas in the USA, UK, Canada and Germany.
-- **About any place.** The beginning of its Wikipedia article with a picture, in the language you choose, and facts from Wikidata: population, area, who governs, when it was founded, height, architect, website. Local time, weather and air quality. One switch in the menu turns all of this off.
+- **Every country in depth.** Outside India a tap gives the town or municipality with its population, the county, the state in its own language, the postal code, and the constituency: parliament seats in 14 countries, state seats in the USA and Australia, council wards in the UK and South Africa, postcode areas in the USA, UK, Canada, Germany, the Netherlands and Australia.
+- **About any place.** The beginning of its Wikipedia article with a picture, in the language you choose, and facts from Wikidata: population, area, who governs, when it was founded, height, architect, website. Local time, the weather of the week, air quality, and at sea the waves and wind. One switch in the menu turns all of this off.
 - **Places worldwide**: landmarks, towers, bridges, museums, castles, universities, stadiums, seas and deserts; cities, waterfalls, dams, lakes, beaches, hills, passes, caves, viewpoints, camps, temples, forts, museums and more, in the search and as map views (*Rivers, waterfalls and dams*; *Mountains, trails and camps*; *Sights*). A place's card gives the nearest station and airport, permission rules with the official site, safety tips and similar places near it. Tap a river to list the waterfalls and dams on it.
 - **Nearby**: famous places with their articles, hotels, food, bus stops, stations, hospitals, medicines, fuel, ATMs, toilets, police, shops and more around you, nearest first.
 - **Live location** that follows you.
 - **Road check**: directions warn about unfinished bridges, road works, fords and unpaved stretches on the way.
-- **Countries of the world**: capital, population, languages, currency and neighbours; the time and weather in the capital, emergency numbers, government, climate, people and economy; and a quiz.
+- **Countries of the world**: capital, population, languages, currency and neighbours; an article, famous places, the time and weather in the capital, the next public holidays, the exchange rate, plugs and voltage, emergency numbers, government, climate, people and economy; and a quiz. States, and India's districts, list their famous places too.
 - **Roads your way**: hide them, show them, or show them bold with highway numbers.
 - **3D view of hills and buildings** (the *3D* button): the map tilts, hills rise, and buildings stand up in the colour of their height, with the height written on the tallest roofs. Tap a building for its height and floors, or the ground for its height above sea level. The land is coloured from the lowest to the highest point on screen, with the numbers in the legend; press the legend to stretch the hills, switch the colours off, draw a height profile, or fly to Mount Everest, the Burj Khalifa and other examples. A link copied in 3D opens in 3D.
 - **Map views** (Layers button): roads with highway numbers (NH, SH, expressways), railways and stations, rivers, lakes and tanks, and land heights with colours, hill shading and contour lines in metres.
@@ -31,7 +31,7 @@
 - **Names in the local language** (ಕನ್ನಡ, हिन्दी, தமிழ், తెలుగు, മലയാളം, …) for Indian states, districts, taluks and many villages, and search by typing them. **Neighbourhoods** of cities worldwide.
 - **Gram panchayats** as their own border between taluk and village, **city wards** for 23 Indian cities, **districts and counties worldwide**, and **towns and municipalities** of every other country.
 - **House numbers, shops and services** (Map views), and a link to street photos (Mapillary) for any spot.
-- **Land records**: the sheet links to the official portal of the state you tap (31 states and union territories).
+- **Land records**: the sheet links to the official portal of the state you tap (31 states and union territories of India), and in the EU to the country's land register on the European e-Justice Portal.
 - **Move saved places** to another phone or computer with a file (Saved places).
 - **Location codes.** Every spot's Plus Code (works anywhere), UTM and MGRS grid references (used by search and rescue) and, in India, its DIGIPIN. Tap one to copy it. Search accepts any of them, or coordinates such as `12.9716, 77.5946`.
 - **Trek planner.** With Measure (☰ menu), tap out a route or open a GPX, KML or GeoJSON file, then tap Profile: length, climb and descent, an elevation profile you can scrub along (the point shows on the map), walking time, the villages, taluks, districts, states and countries it passes through, protected areas it enters and road warnings near it. Save it as GPX (with heights) or KML.
@@ -52,7 +52,7 @@
 | Terrain and heights | World (30 m) | Mapterhorn (Copernicus GLO-30 DEM); sea depth from ETOPO1 |
 | Railway stations | World | OpenStreetMap via Overture Maps; overview lines Natural Earth |
 | Airports, runways | World | OurAirports (public domain) |
-| Postal codes | ~120 countries (points); areas in the USA, UK, Canada and Germany | GeoNames (CC BY 4.0); US Census Bureau, Ordnance Survey, Statistics Canada, OpenStreetMap |
+| Postal codes | ~120 countries (points); areas in the USA, UK, Canada, Germany, the Netherlands and Australia | GeoNames (CC BY 4.0); each country's statistics office or OpenStreetMap; see the sources |
 | Towns and municipalities, counties | World except India | OpenStreetMap and others via Overture Maps |
 | Parliament constituencies | India, USA, UK, Canada, Australia, New Zealand, Ireland, Germany, France, Japan, Malaysia, South Korea, Singapore, Poland | Each country's electoral or statistics office; see the sources |
 | Landmarks | World | Wikidata (CC0), GeoNames, OpenStreetMap |

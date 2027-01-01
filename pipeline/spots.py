@@ -305,6 +305,78 @@ def write_out(g, zoom, build):
     return len(g), rows
 
 
+def whereabouts(g, build):
+    """district, state (India) and country of every place, and `region`: its state or province in other countries."""
+    import geopandas as gpd
+    where = build.admin_parents(g, None)
+    for c in ("district", "state", "country"):
+        g[c] = where[c].values
+
+    def nearest(rows, areas):   # the area a place lies in, else the nearest within 0.1 degrees (about 10 km)
+        j = gpd.sjoin_nearest(g.loc[rows, ["geometry"]], areas, max_distance=0.1)
+        return j[~j.index.duplicated()]
+    # a statue in a harbour, a bridge, a small island: outside every country's outline
+    lost = nearest((g["country"] == "") & (g["k"] != "region"), build.BUILT["country"][["name", "geometry"]])
+    g.loc[lost.index, "country"] = lost["name"]
+    shore = lost.index[lost["name"] == "India"]
+    if len(shore):
+        d = nearest(shore, build.BUILT["district"][["name", "state", "geometry"]])
+        g.loc[d.index, "district"], g.loc[d.index, "state"] = d["name"], d["state"]
+    a1 = build.clean(gpd.read_file(build.fetch("ne_admin1.geojson")))
+    a1 = a1[a1["adm0_a3"] != "IND"]   # named as in build.build_state()
+    a1 = a1.assign(name=a1["name_en"].where(a1["name_en"].notna() & (a1["name_en"] != ""), a1["name"]).map(build.tidy))[["name", "geometry"]]
+    r = nearest(~g["country"].isin(["", "India"]), a1)
+    g["region"] = ""
+    g.loc[r.index, "region"] = r["name"]
+    g.loc[g["q"] == 9202, "region"] = "New York"   # the Statue of Liberty stands nearer to New Jersey
+    print(f"{len(lost)} places near a shore got the nearest country, e.g. {g.loc[lost.index].sort_values('n', ascending=False)['name'].head(8).tolist()}; {len(r)} abroad have a state")
+
+
+def file_key(name: str) -> str:   # as areaKey() in app.js: one source writes "Jammu & Kashmir", another "Jammu and Kashmir"
+    import build
+    return build.norm(re.sub(r"\band\b|&", " ", name, flags=re.I))
+
+
+def write_sights(g, build):
+    """The best-known places of every country and state, and of India's districts, for their cards: sights/JP.json = {"": [...], "Kyoto Prefecture": [...]};
+    India has a file for each state too, with its districts: sights/IN-karnataka.json. A place = [name, kind, longitude, latitude, fid, Wikidata number]."""
+    d = g[~g["k"].isin(["city", "region", "river", "canal", "pass", "uni", "stadium", "market", "camp", "boat"])]
+    worth = np_select(d["src"].values == -1, d["n"].values, np_select(d["src"].values == 3, 30, 4 - d["i"].values))   # landmarks: languages; others: a little
+    d = d.assign(w=worth).sort_values(["w", "i"], ascending=[False, True], kind="stable")
+    code, top = {c["m"]: c["c"] for c in json.loads((WEB / "countries.json").read_text(encoding="utf-8")) if c["m"]}, defaultdict(lambda: defaultdict(list))
+
+    def put(file, part, r, most):
+        have = top[file][part]
+        if len(have) < most and sum(x[1] == r["k"] for x in have) < max(3, most // 3):   # not ten churches
+            have.append([build.tidy(r["name"]), r["k"], round(r["lon"], 4), round(r["lat"], 4), int(r["fid"]), int(r["q"])])
+    for r in d.to_dict("records"):
+        for country in str(r["country"]).split(" / "):
+            c = code.get(country)
+            if not c:
+                continue
+            if r["w"] >= 4:
+                put(c, "", r, 15)
+            if " / " in r["country"]:   # on a border: in the lists of both countries, in no state's
+                continue
+            if c == "IN" and r["state"]:
+                put(f"IN-{file_key(r['state'])}", "", r, 12)
+                if r["district"]:
+                    put(f"IN-{file_key(r['state'])}", r["district"], r, 8)
+            elif r["region"] and r["w"] >= 4:
+                put(c, r["region"], r, 10)
+    out = OUT / "sights"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir()
+    for file, parts in top.items():
+        (out / f"{file}.json").write_text(json.dumps(parts, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"famous places: {len(top)} files, {sum(f.stat().st_size for f in out.iterdir()) / 1e6:.1f} MB; e.g.", {c: [x[0] for x in top[c][""][:5]] for c in ("IN", "FR", "JP") if c in top})
+
+
+def np_select(yes, a, b):
+    import numpy as np
+    return np.where(yes, a, b)
+
+
 def make():
     import numpy as np
     import pandas as pd
@@ -370,9 +442,7 @@ def make():
     g = gpd.GeoDataFrame(d, geometry=gpd.points_from_xy(d["lon"], d["lat"]), crs=4326)
     t = gpd.read_parquet(build.fetch("LGD_Districts.parquet"), columns=["dtname", "stname", "geometry"])
     build.BUILT["district"] = gpd.GeoDataFrame({"name": t.dtname.map(build.tidy), "state": t.stname.map(build.tidy)}, geometry=t.geometry.values).set_crs(4326, allow_override=True)   # India's are enough here
-    where = build.admin_parents(g, None)
-    for c in ("district", "state", "country"):
-        g[c] = where[c].values
+    whereabouts(g, build)
     ind = (g["country"] == "India").values
     # importance: 0 = capitals and cities of a million, 1 = known widely, 2 = known in its region, 3 = the rest
     pop, n = g["pop"].values, g["n"].values
@@ -388,6 +458,7 @@ def make():
     g = g[~g["fid"].duplicated()]
     zoom = pd.Series(zoom, index=range(len(d))).loc[g.index].values
     print(len(g), "places,", int(ind.sum()), "in India;", g["k"].value_counts().to_dict())
+    write_sights(g, build)
 
     # The whole site must stay under 1 GB: if these places take too much of it, the least known ones outside India go first
     for lowest in (4, 3, 2, 1):   # 4: all; 3: without the obscure peaks, dams, passes and rivers; then by importance
@@ -418,6 +489,8 @@ def merge():
     shutil.copy(OUT / "spot.pmtiles", WEB / "tiles" / "spot.pmtiles")
     if (OUT / "power.json").exists():
         shutil.copy(OUT / "power.json", WEB / "power.json")
+    if (OUT / "sights").exists():
+        shutil.copytree(OUT / "sights", WEB / "sights", dirs_exist_ok=True)
     with gzip.open(OUT / "rows.json.gz", "rt", encoding="utf-8") as f:
         rows = json.load(f)
     # other names of countries (USA, Bharat, Србија) point at the country on the map

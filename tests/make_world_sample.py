@@ -86,8 +86,13 @@ put("jp_districts.geojson", features([({"prefectureCode": "26", "districtNumber"
 put("uk_postcodes.geojson", features([({"district": "WC1", "area": "WC", "area_name": "London West Central", "places": "Bloomsbury; King's Cross"}, box(-0.135, 51.515, -0.11, 51.535))]))
 put("abs.json", {"folders": ["ASGS2016", "ASGS2021", "ASGS2025", "Census2021"]})
 put("abs_ASGS2025.json", {"services": [{"name": "ASGS2025/LGA", "type": "MapServer"}]})
-put("abs_ASGS2021.json", {"services": [{"name": "ASGS2021/SED", "type": "MapServer"}, {"name": "ASGS2021/CED", "type": "MapServer"}]})
-arcgis("au_ASGS2021", [({"ced_code_2021": "101", "ced_name_2021": "Sydney", "state_name_2021": "New South Wales"}, box(151.17, -33.93, 151.24, -33.85)), ({"ced_code_2021": "197", "ced_name_2021": "Migratory - Offshore - Shipping (NSW)", "state_name_2021": "New South Wales"}, box(151.3, -33.9, 151.31, -33.89))], "objectid", 10)
+put("abs_ASGS2021.json", {"services": [{"name": "ASGS2021/SED", "type": "MapServer"}, {"name": "ASGS2021/CED", "type": "MapServer"}, {"name": "ASGS2021/POA", "type": "MapServer"}]})
+arcgis("au_SED_ASGS2021", [({"sed_code_2021": "10001", "sed_name_2021": "Sydney", "state_name_2021": "New South Wales"}, box(151.18, -33.90, 151.23, -33.86)), ({"sed_code_2021": "19494", "sed_name_2021": "No usual address (NSW)", "state_name_2021": "New South Wales"}, box(151.3, -33.9, 151.31, -33.89))], "objectid", 25)
+arcgis("au_POA_ASGS2021", [({"poa_code_2021": "2000", "poa_name_2021": "2000"}, box(151.20, -33.88, 151.22, -33.855)), ({"poa_code_2021": "9797", "poa_name_2021": "9797"}, box(151.3, -33.9, 151.31, -33.89))], "objectid", 50)
+arcgis("za_ward", [({"Province": "Western Cape", "MUNICNAME": "City of Cape Town", "WardID": "19100077", "WardNo": 77}, box(18.40, -33.95, 18.43, -33.92))], "FID", 250)
+put("nl_pc4_0.geojson", features([({"postcode": 1012}, box(4.885, 52.367, 4.905, 52.380))]))
+put("nl_pc4_1.geojson", features([]))
+arcgis("au_CED_ASGS2021", [({"ced_code_2021": "101", "ced_name_2021": "Sydney", "state_name_2021": "New South Wales"}, box(151.17, -33.93, 151.24, -33.85)), ({"ced_code_2021": "197", "ced_name_2021": "Migratory - Offshore - Shipping (NSW)", "state_name_2021": "New South Wales"}, box(151.3, -33.9, 151.31, -33.89))], "objectid", 10)
 ring = lambda x0, y0, x1, y1: [{"lat": y, "lon": x} for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0))]
 put("osm_political.json", {"elements": [
     {"type": "relation", "id": 1, "tags": {"name": "Tanjong Pagar GRC", "political_division": "SG:GRC"}, "members": [{"type": "way", "role": "outer", "geometry": ring(103.80, 1.26, 103.86, 1.31)[:3]},

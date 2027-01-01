@@ -1468,6 +1468,9 @@ function landRecords(state) {
   const n = norm(state);
   return LAND[n] || LAND[Object.keys(LAND).find(k => ['andaman', 'dadra', 'delhi', 'jammu'].includes(k) && n.includes(k))] || null;
 }
+// the land register of every EU country, explained on the European e-Justice Portal: who keeps it, how to ask, what it costs
+const EU = new Set('AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE'.split(' '));
+const euLand = (iso2 = '') => (EU.has(iso2) ? `https://e-justice.europa.eu/topics/registers-business-insolvency-land/land-registers-eu-countries/${iso2 === 'GR' ? 'el' : iso2.toLowerCase()}_en` : '');
 function renderHere() {
   const { ll, hits } = here;
   const top = LEVELS.find(id => hits[id]);
@@ -1497,6 +1500,7 @@ function renderHere() {
       <button data-act="near">${ICON.near}What is near this spot</button>
       <a href="https://www.google.com/maps/search/?api=1&query=${ll.lat.toFixed(6)},${ll.lng.toFixed(6)}" target="_blank" rel="noopener">${ICON.pin}Google Maps</a>
       ${land ? `<a href="https://${land[1]}/" target="_blank" rel="noopener">${ICON.doc}Land records (${esc(land[0])})</a>` : ''}
+      ${here.land && euLand(hits.country?.props.iso2) ? `<a href="${euLand(hits.country.props.iso2)}" target="_blank" rel="noopener">${ICON.doc}Land register of ${esc(hits.country.props.name)}</a>` : ''}
       <a href="https://www.mapillary.com/app/?lat=${ll.lat.toFixed(6)}&lng=${ll.lng.toFixed(6)}&z=17" target="_blank" rel="noopener">${ICON.pin}Street photos (Mapillary)</a>
       <a href="${esc(issueURL())}" target="_blank" rel="noopener">${ICON.flag}Report a wrong border</a>
       <a href="https://www.openstreetmap.org/note/new#map=18/${ll.lat.toFixed(5)}/${ll.lng.toFixed(5)}" target="_blank" rel="noopener">${ICON.pin}Add a missing road or place</a>
@@ -1549,7 +1553,10 @@ async function openFeature(id, fid, row, opts = {}) {
     </div>
     <div id="ctryBox"></div>
     ${lookUp() && STORY.has(id) ? `${['town', 'village', 'hood'].includes(id) ? '<div class="rows"><div id="nowRow"></div></div>' : ''}<div id="aboutBox"><div class="hold"></div></div>` : ''}
+    <div id="sightBox"></div>
     <div class="note">Tap anywhere inside to see every border, the height and more for that spot.</div>`);
+  if (key === 'district--in') fillSights(my, `IN-${areaKey(parents.split(', ')[0])}`, name, name);
+  else if (id === 'state') countryOf(parents.split(', ').pop()).then(c => c && (c.c === 'IN' ? fillSights(my, `IN-${areaKey(name)}`, '', name) : fillSights(my, c.c, name, name)));
   if (lookUp() && STORY.has(id) && (row?.c || bbox)) aboutArea(my, id, key, fid, name, row?.c || [(bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2]);
   if (id === 'country') { const c = await countryOf(name); if (my === sheetSeq && c) { $('#ctryBox').innerHTML = countryHTML(c); fillFacts(c, my); const t = $('#sheet .sh-title'); if (t) t.textContent = `${c.n} ${flag(c.c)}`; } }
 }
@@ -1655,8 +1662,8 @@ async function soundAlike(q, filters, seen) {   // rows whose names sound like q
   }
   return out;
 }
-// The map knows the areas of a code's first part only: "SW1A 1AA" and "SW1A" lie in SW1, "K1P 1J1" in K1P, "90210-1234" in 90210
-const codeArea = t => (/^([a-z]{1,2}\d{1,2})(?:[a-z]?\s*\d[a-z]{2}|[a-z])$/i.exec(t) || /^([a-z]\d[a-z])\s*\d[a-z]\d$/i.exec(t) || /^(\d{5})-\d{4}$/.exec(t))?.[1];
+// The map knows the areas of a code's first part only: "SW1A 1AA" and "SW1A" lie in SW1, "K1P 1J1" in K1P, "1012 AB" in 1012, "90210-1234" in 90210
+const codeArea = t => (/^([a-z]{1,2}\d{1,2})(?:[a-z]?\s*\d[a-z]{2}|[a-z])$/i.exec(t) || /^([a-z]\d[a-z])\s*\d[a-z]\d$/i.exec(t) || /^(\d{4})\s*[a-z]{2}$/i.exec(t) || /^(\d{5})-\d{4}$/.exec(t))?.[1];
 async function search(text) {
   const spot = await codeSearch(text);
   if (spot) return [{ spot, l: '_spot', n: spot.code, p: `${spot.kind} · ${spot.lat.toFixed(5)}, ${spot.lng.toFixed(5)}` }];
@@ -2854,22 +2861,29 @@ function watchAbout(my) {   // asked only when it is about to come into view: mo
   aboutSeen.observe(box);
 }
 const degrees = (c, us) => `${c} °C${us ? ` (${Math.round(c * 1.8 + 32)} °F)` : ''}`;
-function nowText(w, us) {   // [main line, small line]
-  const t = ABOUT.clock(w.zone);
+function nowText(w, us, diff = true) {   // [main line, small line]; diff: with the time difference
+  const t = ABOUT.clock(w.zone), fast = v => (us ? `${Math.round(v * 0.6214)} mph` : `${Math.round(v)} km/h`);
+  const wind = w.wind && (w.wave || w.wind.v >= 25 || w.wind.gust >= 50) ? `wind ${fast(w.wind.v)} from the ${w.wind.from}${w.wind.gust >= w.wind.v + 10 ? `, gusts ${fast(w.wind.gust)}` : ''}` : '';   // on land only a strong one
+  const waves = w.wave ? [`waves about ${w.wave.h.toFixed(1)} m${w.wave.every ? `, one every ${Math.round(w.wave.every)} s` : ''}`, wind, w.wave.water != null ? `water ${Math.round(w.wave.water)} °C` : '', 'not for navigation'] : [wind];
   return [[t?.text, `${degrees(w.temp, us)}${w.sky ? `, ${w.sky}` : ''}`].filter(Boolean).join(' · '),
-    [t?.diff, `today ${w.lo} to ${degrees(w.hi, us)}`, w.rain != null ? `chance of rain ${w.rain}%` : '', w.rise && w.set && w.rise !== w.set ? `sun ${w.rise} to ${w.set}` : '', w.aqi != null ? `air quality ${w.aqi}, ${w.air} (US scale)` : ''].filter(Boolean).join(' · ').replace(/^./, c => c.toUpperCase())];
+    [...waves, diff && t?.diff, `today ${w.lo} to ${degrees(w.hi, us)}`, w.rain != null ? `chance of rain ${w.rain}%` : '', w.rise && w.set && w.rise !== w.set ? `sun ${w.rise} to ${w.set}` : '', w.aqi != null ? `air quality ${w.aqi}, ${w.air} (US scale)` : ''].filter(Boolean).join(' · ').replace(/^./, c => c.toUpperCase())];
 }
 function nowHTML() {
   if (!lookUp() || here?.now === null) return '';
   if (!here?.now) return '<div class="hold">Local time and weather…</div>';
-  return plainRow('#0284c7', 'Now', ...nowText(here.now, here.hits.country?.props.iso2 === 'US'));
+  const us = here.hits.country?.props.iso2 === 'US';
+  return plainRow('#0284c7', 'Now', ...nowText(here.now, us)) + weekHTML(here.now, us);
+}
+function weekHTML(w, us) {   // the next six days; degrees as people there count them
+  const deg = c => (us ? Math.round(c * 1.8 + 32) : c), name = (d, style) => new Date(`${d}T12:00Z`).toLocaleDateString('en-GB', { weekday: style, timeZone: 'UTC' });
+  return w.days?.length ? `<ul class="week" aria-label="The next days">${w.days.map(x => `<li><b>${name(x.day, 'short')}</b><i role="img" aria-label="${esc(x.sky)}">${x.icon}</i><span>${deg(x.hi)}°<small> ${deg(x.lo)}°</small></span><small>${x.rain == null ? '' : `${esc(x.rain)}%`}</small></li>`).join('')}</ul>` : '';
 }
 function fillNow(my) {
   const h = here;
   if (!lookUp() || h.now !== undefined) return;
   setTimeout(async () => {
     if (my !== sheetSeq || here !== h) return;
-    h.now = await ABOUT.weather(h.ll).catch(() => null);
+    h.now = await ABOUT.weather(h.ll, !h.land).catch(() => null);
     const row = my === sheetSeq && here === h && $('#nowRow');
     if (row) row.innerHTML = nowHTML();
   }, 250);
@@ -2890,17 +2904,48 @@ async function findFamous(at) {   // Nearby: places with a Wikipedia article
 let ctry = null;
 const countries = () => (ctry ||= getJSON('countries.json').catch(e => { ctry = null; throw e; }));
 const flag = c => (/Windows/.test(navigator.userAgent) ? '' : String.fromCodePoint(...[...c].map(x => 0x1f1a5 + x.charCodeAt(0))));   // Windows draws letters instead of flags
-async function countryOf(name) { const n = norm(name); return (await countries().catch(() => [])).find(c => [c.m, c.n, c.o].some(x => norm(x) === n)) || null; }
+async function countryOf(name) { const n = norm(name); return !n ? null : (await countries().catch(() => [])).find(c => [c.m, c.n, c.o].some(x => norm(x) === n)) || null; }
 function countryHTML(c) {
   const row = (k, v, small = '') => (v ? htmlRow('#334155', k, v, small) : ''), num = n => Number(n).toLocaleString(NUM);
   const pop = c.pop ? (c.pop >= 1e7 ? `${(c.pop / 1e6).toFixed(0)} million` : c.pop >= 1e6 ? `${(c.pop / 1e6).toFixed(1)} million` : num(c.pop)) : '';
   return `<div class="rows">${row('Capital', esc(c.cap))}${row('Population', pop, c.py ? `Estimate for ${c.py}` : '')}${row('Area', c.area ? `${num(c.area)} km²` : '')}${row('Region', esc([c.s, c.r].filter((x, i, a) => x && a.indexOf(x) === i).join(', ')))}
     ${row('Languages', esc(c.lang.join(', ')))}${row('Currency', esc(c.cur.join(', ')))}${row('Calling code', esc(c.tel))}${row('Official name', esc(c.o))}
     ${row('Neighbours', c.nb.length ? `<span class="nbs">${c.nb.map(a => `<button data-country="${esc(a)}">${esc(ctryName(a))}</button>`).join('')}</span>` : c.sea ? 'None by land' : '')}</div>
-    ${lookUp() ? '<div id="aboutBox"><div class="hold"></div></div>' : ''}<div id="factBox"></div>
+    ${lookUp() ? '<div id="aboutBox"><div class="hold"></div></div>' : ''}<div id="sightBox"></div><div id="factBox"></div>
     <div class="actions"><button data-act="countries">${ICON.flag}All countries and quiz</button></div>`;
 }
-let ctryFacts = null, sockets = null;
+let ctryFacts = null;
+const dayFiles = {};   // power.json, holidays.json, rates.json: made when the site is published (pipeline/spots.py, today.py); the card does without one that is missing
+const daily = name => (dayFiles[name] ||= getJSON(`${name}.json`).catch(() => { dayFiles[name] = null; return null; }));
+const shortDate = d => new Date(`${d}T12:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+function nextHolidays(list, zone) {   // the next four, a line each
+  let today;
+  try { today = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); } catch { today = new Date().toISOString().slice(0, 10); }
+  const next = (list || []).filter(([d]) => d >= today).slice(0, 4);
+  return next.length ? next.map(([d, n]) => `${d === today ? 'Today' : shortDate(d)}: ${n}`) : null;
+}
+let home;   // the country whose money the person knows: by the time zone, else the language's region (en-GB)
+function homeCode(all) {
+  if (home !== undefined) return home;
+  const plain = z => { try { return new Intl.DateTimeFormat('en', { timeZone: z }).resolvedOptions().timeZone; } catch { return z; } }, mine = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return (home = Object.keys(all).find(c => all[c].tz === mine) || Object.keys(all).find(c => all[c].tz && plain(all[c].tz) === plain(mine)) || (navigator.languages || []).map(l => /-([A-Z]{2})$/.exec(l)?.[1]).find(Boolean) || 'US');
+}
+function rateText(c, money, all) {   // ["100 JPY = 57.5 INR", "1 INR = 1.74 JPY · 1 Jan"]
+  const usd = money?.usd || {}, a = c.cu?.find(x => usd[x]), b = [ctryList.find(x => x.c === homeCode(all))?.cu?.[0], 'USD', 'EUR'].find(x => x && x !== a && usd[x]);
+  if (!usd[a] || !b) return null;
+  const r = usd[b] / usd[a], fig = x => Number(x.toPrecision(3)).toLocaleString(NUM, { maximumSignificantDigits: 3 });
+  const line = (x, from, to) => { const n = x >= 1 ? 1 : 10 ** Math.ceil(-Math.log10(x)); return `${n.toLocaleString(NUM)} ${from} = ${fig(n * x)} ${to}`; };
+  return [line(r, a, b), `${line(1 / r, b, a)} · mid-market rate of ${shortDate(money.date)}`];
+}
+/* the best-known places of a country, a state, or a district of India (sights/*.json from pipeline/spots.py) */
+const areaKey = s => norm(String(s || '').replace(/\band\b|&/gi, ' '));   // as file_key() in spots.py
+async function fillSights(my, file, part, who) {
+  const list = ((await getJSON(`sights/${file}.json?v=${SV}`).catch(() => null))?.[part] || []).map(([name, k, lng, lat, fid, q]) => ({ layer: 'spot', fid, ll: { lng, lat }, props: { name, k, q } }));
+  const box = my === sheetSeq && $('#sightBox');
+  if (!box || !list.length) return;
+  planList = list;
+  box.innerHTML = `<h3 class="sh-h">Famous places in ${esc(who)}</h3><div class="chips see about" role="group" aria-label="Famous places in ${esc(who)}">${list.map((x, i) => `<button data-spot="${i}"><span>${esc(x.props.name)}<small>${esc(KIND[x.props.k]?.[0] || 'Place')}</small></span></button>`).join('')}</div>`;
+}
 const PLUG = { A: 'two flat pins', B: 'two flat pins and a round one', C: 'two thin round pins', D: 'three round pins', E: 'two round pins and a hole', F: 'two round pins, clips at the sides', G: 'three flat pins, British', H: 'three pins, Israeli', I: 'slanted flat pins',
   J: 'three round pins, Swiss', K: 'three pins, Danish', L: 'three round pins in a row', M: 'three big round pins', N: 'three round pins, Brazilian' };
 const countryFacts = () => (ctryFacts ||= getJSON('country_facts.json').catch(() => { ctryFacts = null; return {}; }));
@@ -2908,9 +2953,9 @@ function factsHTML(c, f, live) {   // live: {now, lead} as they arrive
   const row = (k, v, small = '', color = '#334155') => (v ? htmlRow(color, k, esc(v), small) : ''), fig = (k, v, unit = '') => (v ? row(k, `${v[0]}${unit}`, v[1] ? `In ${v[1]}` : '') : '');
   const part = (title, rows) => (rows.some(Boolean) ? `<h3 class="sh-h">${title}</h3><div class="rows facts">${rows.join('')}</div>` : '');
   const t = f.tz ? window.ABOUT?.clock(f.tz) : null, w = live.now, us = c.c === 'US', big = n => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} million` : Number(n).toLocaleString(NUM));
-  return part(`In ${esc(c.cap || c.n)} now`, [row('Local time', t?.text, [t?.diff, f.tzn ? `the country has ${f.tzn} time zones` : ''].filter(Boolean).join(' · ').replace(/^./, x => x.toUpperCase()), '#0284c7'), w ? row('Weather', `${degrees(w.temp, us)}${w.sky ? `, ${w.sky}` : ''}`, nowText(w, us)[1].replace(t?.diff || '\u0000', '').replace(/^ · /, '').replace(/^./, x => x.toUpperCase()), '#0284c7') : ''])
-    + part('Good to know', [row('Traffic', f.side ? `Drives on the ${f.side}` : ''), row('Emergency', live.sos), row('Electricity', live.power?.[1] ? `${live.power[1]} volts` : '', live.power?.[0] ? `Plug type${live.power[0].length > 1 ? 's' : ''} ${[...live.power[0]].map(t => `${t} (${PLUG[t]})`).join(', ')}` : ''), row('National day', f.hol), row('Internet', f.tld, f.net ? `${f.net[0]} of the people are online (${f.net[1]})` : ''), row('World Heritage', f.whs ? `${f.whs} site${f.whs === 1 ? '' : 's'}` : '')])
-    + part('Government', [row('Head of state', live.lead?.head), row('Head of government', live.lead?.gov), row('System', f.gov), row('Parliament', f.leg), row('Divided into', f.adm), row('Voting', f.vote), row('Independence', f.ind)])
+  return part(`In ${esc(c.cap || c.n)} now`, [row('Local time', t?.text, [t?.diff, f.tzn ? `the country has ${f.tzn} time zones` : ''].filter(Boolean).join(' · ').replace(/^./, x => x.toUpperCase()), '#0284c7'), w ? row('Weather', `${degrees(w.temp, us)}${w.sky ? `, ${w.sky}` : ''}`, nowText(w, us, false)[1], '#0284c7') + weekHTML(w, us) : ''])
+    + part('Good to know', [row('Traffic', f.side ? `Drives on the ${f.side}` : ''), row('Emergency', live.sos), row('Electricity', live.power?.[1] ? `${live.power[1]} volts` : '', live.power?.[0] ? `Plug type${live.power[0].length > 1 ? 's' : ''} ${[...live.power[0]].map(t => `${t} (${PLUG[t]})`).join(', ')}` : ''), live.free ? htmlRow('#334155', 'Public holidays', live.free.map(esc).join('<br>'), 'For the whole country; regions may have more') : '', row('Exchange rate', ...(live.rate || [''])), row('National day', f.hol), row('Internet', f.tld, f.net ? `${f.net[0]} of the people are online (${f.net[1]})` : ''), row('World Heritage', f.whs ? `${f.whs} site${f.whs === 1 ? '' : 's'}` : '')])
+    + part('Government', [row('Head of state', live.lead?.head), row('Head of government', live.lead?.gov), live.lead?.site ? htmlRow('#334155', 'Official website', out(live.lead.site, live.lead.site.replace(/^https?:\/\/(www\.)?|\/$/g, '').slice(0, 48))) : '', row('System', f.gov), row('Parliament', f.leg), row('Divided into', f.adm), row('Voting', f.vote), row('Independence', f.ind)])
     + part('Land and climate', [row('Climate', f.cli), row('Land', f.ter), row('Highest point', f.hi), row('Lowest point', f.lo), row('Coast', f.coast), fig('Forest', f.forest, ' of the land'), row('Natural hazards', f.haz)])
     + part('People', [row('Largest cities', f.cities?.map(([n, x]) => `${n} ${big(x)}`).join(', '), f.cities ? 'With their suburbs, 2023' : ''), fig('Live in cities', f.urb), fig('Life expectancy', f.life, ' years'), fig('Median age', f.med, ' years'), fig('Can read and write', f.lit), row('Religions', f.rel)])
     + part('Economy', [fig('GDP per person', f.gdp, ' a year'), fig('Whole economy (GDP)', f.gdpt), fig('Inflation', f.infl), fig('Unemployment', f.job), row('Industries', f.work), row('Farming', f.farm), row('Exports', f.exp, f.buy ? `Mostly to ${f.buy}` : '')])
@@ -2918,12 +2963,13 @@ function factsHTML(c, f, live) {   // live: {now, lead} as they arrive
     + `<p class="note">Facts: CIA World Factbook, last edition (January 2026)${live.lead ? `; heads of state and government: ${out(`https://www.wikidata.org/wiki/Q${f.q}`, 'Wikidata')}` : ''}${w ? `; weather: ${out('https://open-meteo.com/', 'Open-Meteo.com')}` : ''}. GDP per person is in US dollars, adjusted for local prices.</p>`;
 }
 async function fillFacts(c, my) {
-  const [all, em, volts] = await Promise.all([countryFacts(), emergencyNumbers().catch(() => null), sockets ||= getJSON('power.json').catch(() => { sockets = null; return null; })]), f = all[c.c];
+  const [all, em, volts, free, money] = await Promise.all([countryFacts(), emergencyNumbers().catch(() => null), ...['power', 'holidays', 'rates'].map(daily)]), f = all[c.c];
   if (my !== sheetSeq || !$('#factBox')) return;
   if (!f) return void $('#aboutBox')?.remove();
-  const nums = em?.numbers?.[c.c], live = { power: volts?.[c.c], sos: [...new Set(nums || [])].slice(0, 4).map(n => `${n}${em.labels?.[c.c]?.[n] ? ` ${em.labels[c.c][n].toLowerCase()}` : ''}`).join(', ') };
+  const nums = em?.numbers?.[c.c], live = { power: volts?.[c.c], free: nextHolidays(free?.[c.c], f.tz), rate: rateText(c, money, all), sos: [...new Set(nums || [])].slice(0, 4).map(n => `${n}${em.labels?.[c.c]?.[n] ? ` ${em.labels[c.c][n].toLowerCase()}` : ''}`).join(', ') };
   const draw = () => { const b = my === sheetSeq && $('#factBox'); if (b) b.innerHTML = factsHTML(c, f, live); };
   draw();
+  fillSights(my, c.c, '', c.n);
   if (!lookUp()) return;
   here = { ll: { lng: (f.at || c.ll || [0, 0])[0], lat: (f.at || c.ll || [0, 0])[1] }, hits: {}, title: c.n, land: true, subjects: [{ name: c.n, kind: 'Country', q: f.q, brief: true }] };
   watchAbout(my);
@@ -3333,7 +3379,7 @@ function aboutPanel() {
     <label><input type="checkbox" data-big ${store.get('big', false) ? 'checked' : ''}>Larger text</label>
     ${window.ABOUT ? `<label><input type="checkbox" data-look ${lookUp() ? 'checked' : ''}>Articles, facts and weather for the places you tap</label>
     <label class="pick">Language of the articles <select data-lang aria-label="Language of the articles">${Object.entries(ABOUT.LANGS).map(([l, n]) => `<option value="${l}"${l === myLang() ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
-    <p>Borders that change as you zoom: country, state, district, then taluk, gram panchayat and village in India, and towns and municipalities in other countries. Overlays add parliament constituencies of 14 countries, state assembly constituencies in India and legislature districts in the USA, PIN, ZIP and postcode areas, police station limits, wards of 23 Indian cities and of UK councils, neighbourhoods and sea borders. Tap anywhere, on land or at sea, to see every jurisdiction for that spot, its height above sea level, the local time and weather, and what Wikipedia and Wikidata know about the place.</p>
+    <p>Borders that change as you zoom: country, state, district, then taluk, gram panchayat and village in India, and towns and municipalities in other countries. Overlays add parliament constituencies of 14 countries, state assembly constituencies in India, the USA and Australia, PIN, ZIP and postcode areas, police station limits, wards of 23 Indian cities, the UK and South Africa, neighbourhoods and sea borders. Tap anywhere, on land or at sea, to see every jurisdiction for that spot, its height above sea level, the local time and weather, and what Wikipedia and Wikidata know about the place.</p>
     <p>Layers can hide the roads or show them boldly with highway numbers. Map views add railways and stations worldwide, airports worldwide, rivers with their waterfalls and dams, mountains with trails and camps, temples and forts, and land coloured by its height with contour lines. The <b>3D</b> button tilts the map, raises the hills and stands the buildings up in the colour of their height: tap one to see how tall it is. Tap a station or airport for its details. Outside India, the sheet shows the nearest postal code.</p>
     <p>Anywhere in the world, the sheet warns about roads and bridges under construction, fords and closed roads nearby, says when a spot is inside a national park or other protected area, and gives the spot's Plus Code, UTM and MGRS grid references (and DIGIPIN in India). Search accepts any of these, or coordinates, and copes with other spellings and old names (Tumkur, Bangalore, Belgaum). <b>Trek planner</b>: with Measure (at the top of this menu), tap out a route or open a GPX, KML or GeoJSON file, then Profile shows its climb, an elevation profile, walking time, the villages, taluks and districts it passes through, protected areas and road warnings along it, and saves it as GPX or KML. <b>Borders in the past</b> (Layers): pick a year to see the borders of the time from OpenHistoricalMap, and tap to see what a spot belonged to then. <b>Offline</b> (Layers): save the area on screen to use its borders, roads, heights and search without a connection. <b>SOS</b> finds you by GPS and shows the local emergency numbers, with a message about where you are to send by SMS or WhatsApp.</p>
     <p><b>Nearby</b> lists hotels, food, bus stops, hospitals, fuel, toilets and more around you. <b>Famous places</b> in it lists everything nearby that has a Wikipedia article. <b>Search</b> also finds towns and cities worldwide, landmarks, museums, universities, bridges, stadiums, temples, hills, waterfalls, dams, forts, beaches, seas and deserts.</p>
@@ -3347,7 +3393,7 @@ function aboutPanel() {
       <li>Directions: OSRM route server run by FOSSGIS e.V., © OpenStreetMap contributors</li>
       <li>Articles and pictures: Wikipedia (CC BY-SA 4.0) and Wikimedia Commons; facts about places: Wikidata (CC0)</li>
       <li>Weather, air quality and local time: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)</li>
-      <li>Country facts: mledoze/countries (ODbL); CIA World Factbook, last edition of January 2026 (public domain); population estimates: Natural Earth</li>
+      <li>Country facts: mledoze/countries (ODbL); CIA World Factbook, last edition of January 2026 (public domain); population estimates: Natural Earth; plugs and voltage: Wikidata (CC0); public holidays: the Python package “holidays” (MIT); exchange rates: fawazahmed0/exchange-api (CC0)</li>
       <li>Emergency numbers: Google libphonenumber (Apache 2.0)</li>
       <li>Borders in the past: OpenHistoricalMap contributors (public domain, CC0)</li>
       <li>Location codes: Plus Codes (Open Location Code, Apache 2.0); DIGIPIN, India Post (Apache 2.0)</li></ul>

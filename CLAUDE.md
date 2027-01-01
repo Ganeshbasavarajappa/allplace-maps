@@ -27,6 +27,7 @@ pipeline/world.py          towns, constituencies, wards, postcode areas outside 
 pipeline/tilehead.py       `bounds` in build.json: where each tile file reaches, so the app opens only files that cover the place
 pipeline/countries.py      web/countries.json (committed): facts for the country cards and the quiz
 pipeline/country_facts.py  web/country_facts.json (committed): more facts, from the last CIA World Factbook; plug types and voltage come with spots.py (web/power.json, made in CI)
+pipeline/today.py          every deploy: web/rates.json (exchange rates) and web/holidays.json (public holidays); a missing file only leaves its row out
 web/about.js               asks Wikipedia, Wikidata and Open-Meteo about a place (window.ABOUT); app.js draws the answers
 web/guides.js              permission rules and official links for treks and pilgrim places, with the date they were checked
 web/sw.js, manifest.json  PWA; sw.js also serves saved offline areas
@@ -34,7 +35,7 @@ tests/                    offline browser tests (Playwright) and synthetic sampl
 .github/workflows/build-and-deploy.yml   build data (cached between runs) and deploy to GitHub Pages
 .github/workflows/live-check.yml         pictures of the live site after each deploy
 ```
-Generated output (`build/`, `web/tiles`, `web/search`, `web/shapes`, `web/build.json`, `web/layers.json`, `web/fonts`, `web/icons/*.png`) is git-ignored and built in CI.
+Generated output (`build/`, `web/tiles`, `web/search`, `web/shapes`, `web/build.json`, `web/layers.json`, `web/fonts`, `web/icons/*.png`, `web/emergency.json`, `web/power.json`, `web/rates.json`, `web/holidays.json`, `web/sights`) is git-ignored and built in CI.
 
 ## Commands
 ```bash
@@ -69,7 +70,7 @@ python pipeline/serve.py                   # http://localhost:8000
 - Spelling-tolerant search: `pipeline/search_index.py` (deploy step, idempotent) adds rows for renamed places (`ALIASES`: old name → current name of a country, state, district or taluk; such rows carry `a: 1`) and writes `web/search/~<skel3>.json` = `{shard key: [[skeleton, row index], …]}`. `skeleton()` (same in the script and `web/app.js`; `tests` compares them) keeps the first letter and the consonants after folding ph/f, w/v, q/k, z/j, h after a consonant and doubled letters. `soundAlike()` adds such rows to the typed matches.
 - `local` (state, district, taluk, village): the name in the state's language from OpenStreetMap, matched by `local_names()` (position plus `sound()`, a consonant skeleton shared by Latin and Indic scripts; `same_place()` keeps Khurd / Budruk, Chikka / Dodda, old / new … apart). It is shown in the sheet and searchable, not drawn on the map: MapLibre can't shape Indic scripts. Never fill gaps by transliteration.
 - `hood` (Overture neighbourhoods): areas nest, `rank` (from the area) puts the smallest first and the sheet names the bigger ones (`hits.hood.more`). `max_mb` in layers.json drops a layer whose tiles grow past it.
-- Named places (`spot`, `made_by: "spots.py"`, so `build.py` skips it): tile props `k` (kind; `KIND` in app.js gives label, view, icon), `i` importance 0-3 (search level `SPOTS`), `en`, `ele`, `q` (Wikidata), `h` (World Heritage). Kinds `city` and `region` are only in the search. Landmarks (`LANDMARKS`, `src` -1) come from Wikidata through QLever; `join_landmarks()` merges them with the same place in other sources. `merge` must stay idempotent; `BUILD.spots` is part of the cache version.
+- Named places (`spot`, `made_by: "spots.py"`, so `build.py` skips it): tile props `k` (kind; `KIND` in app.js gives label, view, icon), `i` importance 0-3 (search level `SPOTS`), `en`, `ele`, `q` (Wikidata), `h` (World Heritage). Kinds `city` and `region` are only in the search. `write_sights()` makes `web/sights/<ISO code>.json` (and `IN-<state>.json` with its districts) for the "Famous places in …" chips (`fillSights()`). Landmarks (`LANDMARKS`, `src` -1) come from Wikidata through QLever; `join_landmarks()` merges them with the same place in other sources. `merge` must stay idempotent; `BUILD.spots` is part of the cache version.
 - Tapped or found shops, hotels, bus stops and peaks of the street map are `poi.layer === 'osm'`: no fid, no `poi=` link. `findNear()` (Nearby tab) and `nearNamed()` (search from zoom 12) read z14 tiles through `poiTile()`.
 - `fillPlan()` fills `#planBox`: what lies on a tapped river, or nearest station / airport, permits (`permitHTML`, `web/guides.js`) and similar places near a spot.
 - Roads: `roads` = none | plain | big (setting, not a view in the list); `big` switches on the `roads` view, `none` hides the base map's own `transportation*` layers.

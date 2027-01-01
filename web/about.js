@@ -8,7 +8,7 @@ window.ABOUT = (() => {
 const LANGS = { en: 'English', hi: 'हिन्दी', kn: 'ಕನ್ನಡ', ta: 'தமிழ்', te: 'తెలుగు', ml: 'മലയാളം', mr: 'मराठी', bn: 'বাংলা', gu: 'ગુજરાતી', pa: 'ਪੰਜਾਬੀ', or: 'ଓଡ଼ିଆ', as: 'অসমীয়া', ur: 'اردو', ne: 'नेपाली', si: 'සිංහල',
   ar: 'العربية', cs: 'Čeština', da: 'Dansk', de: 'Deutsch', el: 'Ελληνικά', es: 'Español', fa: 'فارسی', fi: 'Suomi', fr: 'Français', he: 'עברית', hu: 'Magyar', id: 'Bahasa Indonesia', it: 'Italiano', ja: '日本語', ko: '한국어', ms: 'Bahasa Melayu',
   nl: 'Nederlands', no: 'Norsk', pl: 'Polski', pt: 'Português', ro: 'Română', ru: 'Русский', sr: 'Српски', sv: 'Svenska', sw: 'Kiswahili', th: 'ไทย', tr: 'Türkçe', uk: 'Українська', vi: 'Tiếng Việt', zh: '中文' };
-const AGENT = { 'Api-User-Agent': 'EveryplaceMaps/1.9 (https://github.com/Ganeshbasavarajappa/allplace-maps)' };
+const AGENT = { 'Api-User-Agent': 'EveryplaceMaps/1.10 (https://github.com/Ganeshbasavarajappa/allplace-maps)' };
 const qid = v => (v && /^Q?[1-9]\d*$/.test(String(v)) ? 'Q' + String(v).replace('Q', '') : null);
 
 /* ---- asking: at most three at a time; the last answers are kept; a pause when the service wants one */
@@ -96,11 +96,12 @@ async function facts(e, lang) {   // [{k, v, small, url}] : plain text, escaped 
   if (site) put('Official website', site.replace(/^https?:\/\/(www\.)?|\/$/g, '').slice(0, 48), '', site);
   return rows;
 }
-async function leaders(q, lang) {   // of a country, now: {head, gov}
-  const [a, b] = await Promise.all(['P35', 'P6'].map(p => wiki('www.wikidata.org', { action: 'wbgetclaims', entity: qid(q), property: p, props: '' })));
+async function leaders(q, lang) {   // of a country, now: {head, gov}, and its official website
+  const [a, b, c] = await Promise.all(['P35', 'P6', 'P856'].map(p => wiki('www.wikidata.org', { action: 'wbgetclaims', entity: qid(q), property: p, props: '' })));
   const ids = [best(a || {}, 'P35'), best(b || {}, 'P6')].map(l => l.slice(0, 2).map(s => valueOf(s).id).filter(Boolean)), label = await names(ids.flat(), lang);
   const [head, gov] = ids.map(l => l.map(i => label[i]).filter(Boolean).join(' and '));
-  return head || gov ? { head, gov: gov === head ? '' : gov } : null;
+  const site = best(c || {}, 'P856').map(valueOf).find(u => /^https?:\/\//.test(u)) || '';
+  return head || gov || site ? { head, gov: gov === head ? '' : gov, site } : null;
 }
 const article = (e, lang) => { for (const l of [lang, 'en', ...Object.keys(LANGS)]) { const t = e?.sitelinks?.[`${l}wiki`]?.title; if (t) return { lang: l, title: t }; } return null; };
 const readable = e => Object.keys(LANGS).filter(l => e?.sitelinks?.[`${l}wiki`]);
@@ -150,14 +151,18 @@ async function seek(name, ll, lang) {
 const SKY = { 0: 'clear sky', 1: 'mostly clear', 2: 'partly cloudy', 3: 'cloudy', 45: 'fog', 48: 'freezing fog', 51: 'light drizzle', 53: 'drizzle', 55: 'heavy drizzle', 56: 'freezing drizzle', 57: 'freezing drizzle', 61: 'light rain', 63: 'rain', 65: 'heavy rain', 66: 'freezing rain', 67: 'freezing rain',
   71: 'light snow', 73: 'snow', 75: 'heavy snow', 77: 'snow grains', 80: 'light showers', 81: 'showers', 82: 'violent showers', 85: 'snow showers', 86: 'heavy snow showers', 95: 'thunderstorm', 96: 'thunderstorm with hail', 99: 'thunderstorm with hail' };
 const AIR = [[50, 'good'], [100, 'moderate'], [150, 'unhealthy for sensitive people'], [200, 'unhealthy'], [300, 'very unhealthy'], [1e9, 'hazardous']];
-async function weather(ll) {   // the spot is rounded to about 1 km before it is sent
+const ICONS = [[0, '☀️'], [2, '🌤️'], [3, '☁️'], [48, '🌫️'], [57, '🌦️'], [67, '🌧️'], [77, '🌨️'], [82, '🌧️'], [86, '🌨️'], [99, '⛈️']];   // up to this weather code
+const FROM = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+async function weather(ll, sea = false) {   // the spot is rounded to about 1 km before it is sent; at sea with the waves
   const at = `latitude=${ll.lat.toFixed(2)}&longitude=${ll.lng.toFixed(2)}&timezone=auto`;
-  const airP = plain(`https://air-quality-api.open-meteo.com/v1/air-quality?${at}&current=us_aqi`);
-  const w = await plain(`https://api.open-meteo.com/v1/forecast?${at}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&forecast_days=1`);
+  const airP = plain(`https://air-quality-api.open-meteo.com/v1/air-quality?${at}&current=us_aqi`), waveP = sea ? plain(`https://marine-api.open-meteo.com/v1/marine?${at}&current=wave_height,wave_period,sea_surface_temperature`) : null;
+  const w = await plain(`https://api.open-meteo.com/v1/forecast?${at}&current=temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&forecast_days=7`);
   if (!w?.current) return null;
-  const aqi = (await airP)?.current?.us_aqi, d = w.daily || {}, n = Math.round;
+  const aqi = (await airP)?.current?.us_aqi, wave = (await waveP)?.current, c = w.current, d = w.daily || {}, n = Math.round;
   return { zone: w.timezone, shift: w.utc_offset_seconds, temp: n(w.current.temperature_2m), sky: SKY[w.current.weather_code] || '', hi: n(d.temperature_2m_max?.[0]), lo: n(d.temperature_2m_min?.[0]), rain: d.precipitation_probability_max?.[0],
-    rise: d.sunrise?.[0]?.slice(11, 16), set: d.sunset?.[0]?.slice(11, 16), aqi: aqi == null ? null : n(aqi), air: aqi == null ? '' : AIR.find(([x]) => aqi <= x)[1] };
+    days: (d.time || []).map((day, i) => d.temperature_2m_max?.[i] != null && ({ day, icon: ICONS.find(([x]) => d.weather_code?.[i] <= x)?.[1] || '', sky: SKY[d.weather_code?.[i]] || '', hi: n(d.temperature_2m_max?.[i]), lo: n(d.temperature_2m_min?.[i]), rain: d.precipitation_probability_max?.[i] })).slice(1).filter(Boolean),
+    rise: d.sunrise?.[0]?.slice(11, 16), set: d.sunset?.[0]?.slice(11, 16), wind: c.wind_speed_10m == null ? null : { v: c.wind_speed_10m, gust: c.wind_gusts_10m, from: FROM[n((c.wind_direction_10m || 0) / 45) % 8] },
+    wave: wave?.wave_height == null ? null : { h: wave.wave_height, every: wave.wave_period, water: wave.sea_surface_temperature }, aqi: aqi == null ? null : n(aqi), air: aqi == null ? '' : AIR.find(([x]) => aqi <= x)[1] };
 }
 function clock(zone) {   // the time there now, and how far it is from here
   try {

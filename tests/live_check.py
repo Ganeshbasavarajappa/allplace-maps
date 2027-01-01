@@ -23,9 +23,9 @@ PLACES = [
 TAPS = {"kyoto": "35.0116,135.7681", "london": "51.5308,-0.1238", "new-york": "40.7589,-73.9851", "chicago": "41.8827,-87.6233", "paris": "48.8584,2.2945", "cologne": "50.9413,6.9583", "toronto": "43.6426,-79.3871",
         "sydney": "-33.8568,151.2153", "auckland": "-36.8485,174.7633", "dublin": "53.3498,-6.2603", "kuala-lumpur": "3.1579,101.7116", "seoul": "37.5665,126.978", "singapore": "1.2834,103.8607", "warsaw": "52.2297,21.0122",
         "nairobi": "-1.2864,36.8172", "lagos": "6.4541,3.3947", "cairo": "30.0444,31.2357", "sao-paulo": "-23.5505,-46.6333", "mexico-city": "19.4326,-99.1332", "istanbul": "41.0054,28.9768", "jakarta": "-6.1754,106.8272",
-        "dhaka": "23.8103,90.4125", "kathmandu": "27.7172,85.324", "colombo": "6.9271,79.8612", "dubai": "25.1972,55.2744", "beijing": "39.9163,116.3972", "a-village-in-france": "43.9119,5.2", "kolar": "13.137,78.13", "bengaluru": "12.9716,77.5946"}
+        "dhaka": "23.8103,90.4125", "kathmandu": "27.7172,85.324", "colombo": "6.9271,79.8612", "dubai": "25.1972,55.2744", "beijing": "39.9163,116.3972", "a-village-in-france": "43.9119,5.2", "kolar": "13.137,78.13", "bengaluru": "12.9716,77.5946", "cape-town": "-33.9249,18.4241", "amsterdam": "52.3731,4.8926", "arabian-sea": "15.2,71.5", "north-sea": "56,3"}
 SEARCHES = ["eiffel tower", "machu picchu", "taj mahal", "kilimanjaro", "statue of liberty", "louvre", "serengeti", "sahara", "10115", "90210", "SW1A 1AA", "holborn and st pancras", "springfield", "cologne", "münchen", "東京", "नेपाल", "nairobi",
-            "sabarimala", "kolar", "japan", "germany", "kenya", "brazil"]
+            "sabarimala", "kolar", "japan", "germany", "kenya", "brazil", "karnataka", "bavaria"]
 CALM = """tilted => new Promise(done => { const t0 = Date.now(); let calm = 0; const look = () => {
     const m = window.__map, ok = m && m.isStyleLoaded() && m.areTilesLoaded() && !m.isMoving() && (!tilted || (m.getLayer('land') && !/Loading/.test(document.querySelector('#legend').textContent)));
     calm = ok ? calm + 1 : 0; calm > 8 ? done(Date.now() - t0) : Date.now() - t0 > 100000 ? done(-1) : setTimeout(look, 500); }; look(); })"""

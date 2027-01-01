@@ -229,6 +229,7 @@ jobs:
           test -f web/build.json || { echo "::error::No map data was built"; exit 1; }
           bash pipeline/fetch_fonts.sh
           python3 pipeline/emergency_numbers.py web/emergency.json || echo "::warning::Emergency numbers not updated (SOS falls back to 112)"
+          python3 -m pip install -q --target build/py holidays && PYTHONPATH=build/py python3 pipeline/today.py web || echo "::warning::Exchange rates and public holidays left out"
           python3 pipeline/spots.py merge || { echo "::error::Places could not be added to the search"; exit 1; }
           python3 pipeline/world.py merge || { echo "::error::World data could not be added"; exit 1; }   # after the places: a city with a border takes over its dot
           sed -i -E "s#(ganeshbasavarajappa\.github\.io/)[A-Za-z0-9_.-]+/#\1${GITHUB_REPOSITORY#*/}/#g" web/index.html   # links follow the repository's name

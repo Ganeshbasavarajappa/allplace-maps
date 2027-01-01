@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Areas outside India with sources of their own: towns and municipalities worldwide (and the counties that the district layer lacks), parliament constituencies, state legislature
-districts (USA), council wards (UK) and postcode areas (USA, UK, Canada, Germany).
+seats (USA, Australia), council wards (UK, South Africa) and postcode areas (USA, UK, Canada, Germany, Netherlands, Australia).
 
 Runs after build.py, on its own cache key (like spots.py), so a change here doesn't rebuild India's borders:
   python pipeline/world.py build [pc,zip,...]   downloads and writes build/world/{<key>.pmtiles, rows.json.gz, info.json}
@@ -30,8 +30,8 @@ OUT, WEB = ROOT / "build" / "world", ROOT / "web"
 SRC = OUT / "src"
 
 # the files of each layer, in the order the app tries them ("" = India's own file, from build.py)
-FILES = {"town": ["europe-w", "europe-e", "america-n", "america-s", "asia-e", "asia-w", "africa"], "pc": ["", "world"], "ac": ["", "us"],
-         "ward": ["", "uk"], "zip": ["us", "uk", "ca", "de"]}
+FILES = {"town": ["europe-w", "europe-e", "america-n", "america-s", "asia-e", "asia-w", "africa"], "pc": ["", "world"], "ac": ["", "us", "au"],
+         "ward": ["", "uk", "za"], "zip": ["us", "uk", "ca", "de", "nl", "au"]}
 MINE = {f"{lid}--{p}" for lid, parts in FILES.items() for p in parts if p}
 TOWN_MB = 85   # all town files together; the detail is lowered until they fit (the whole site must stay under 1 GB)
 ONS = "https://services1.arcgis.com/ESMARspQHYMw9BZ9/arcgis/rest/services"
@@ -240,6 +240,12 @@ def uk_wards():
     return table(g, name=g[pick(g, r"^WD\d+NM$")], city=g[pick(g, r"^LAD\d+NM$")], key=g[pick(g, r"^WD\d+CD$")])
 
 
+def south_africa():
+    """The wards of the municipal elections of 4 November 2026."""
+    g = arcgis("za_ward", "https://services7.arcgis.com/oeoyTUJC8HEeYsRB/arcgis/rest/services/MDB_Wards_2026/FeatureServer/0", page=250, detail=0.0002)
+    return table(g, name=[f"{m} Ward {int(n)}" for m, n in zip(g[pick(g, r"^MUNICNAME")], g[pick(g, r"^WardNo")])], state=g[pick(g, r"^Province")], key=g[pick(g, r"^WardID")].astype(str))
+
+
 def canada_ridings():
     import build
     g = read_zip(build.fetch("ca_fed.zip", "https://ftp.maps.canada.ca/pub/elections_elections/Electoral-districts_Circonscription-electorale/federal_electoral_districts_boundaries_2023/FED_CA_2023_EN-SHP.zip"))
@@ -315,21 +321,36 @@ def japan():
     return table(g, name=[f"{KEN[int(p) - 1]} {ordinal(int(n))} district" for p, n in zip(g["prefectureCode"], g["districtNumber"])], local=g["name"], alt=g["name"], key=g["name"])
 
 
-def australia():
-    """The newest copy of the electoral divisions in the statistics office's catalogue: each year has a folder of its own."""
+def abs_areas(tag: str, page: int = 10, detail: float = 0.0001):
+    """The newest copy of one kind of area in the statistics office's catalogue, where each edition has a folder of its own."""
     import build
     root = "https://geo.abs.gov.au/arcgis/rest/services"
     folders = json.loads(build.fetch("abs.json", f"{root}?f=json").read_text())["folders"]
     for folder in sorted((f for f in folders if re.fullmatch(r"ASGS20\d\d", f)), reverse=True):
         services = json.loads(build.fetch(f"abs_{folder}.json", f"{root}/{folder}?f=json").read_text())["services"]
-        ced = next((x for x in services if x["name"].upper().endswith("/CED")), None)
-        if ced:
-            g = arcgis(f"au_{folder}", f"{root}/{ced['name']}/{ced['type']}/0", page=10)
-            name = g[pick(g, r"^ced_name")].astype(str)
-            real = ~name.str.contains(r"no usual|shipping|outside", case=False)
+        x = next((x for x in services if x["name"].upper().endswith(f"/{tag}")), None)
+        if x:
+            g = arcgis(f"au_{tag}_{folder}", f"{root}/{x['name']}/{x['type']}/0", page=page, detail=detail)
+            name = g[pick(g, rf"^{tag}_name", rf"^{tag}_code")].astype(str)
+            real = ~name.str.contains(r"no usual|shipping|outside|^9494|^9797|^zzzz", case=False)
             st = pick(g, r"^state_name|^ste_name", need=False)
-            return table(g[real], name=name[real], state=g[st][real] if st else "", key=name[real])
-    raise RuntimeError(f"no electoral divisions in {folders}")
+            return g[real], name[real], g[st][real].astype(str) if st else ""
+    raise RuntimeError(f"no {tag} in {folders}")
+
+
+def australia():
+    g, name, state = abs_areas("CED")
+    return table(g, name=name, state=state, key=name)
+
+
+def australia_state():
+    g, name, state = abs_areas("SED", 25, 0.0003)
+    return table(g, name=name, state=state, key=[f"{n}|{s}" for n, s in zip(name, state if len(state) else name)])
+
+
+def australia_postcodes():
+    g, name, _ = abs_areas("POA", 50, 0.0005)
+    return table(g, name=name.str.extract(r"(\d{3,4})")[0].fillna(name), key=name)
 
 
 _osm = None
@@ -370,6 +391,24 @@ def canada_fsa():
     return table(g, name=code, state=g[pick(g, r"^PRNAME")].astype(str).str.split("/").str[0].str.strip(), note="First 3 characters of the postal code", key=code)
 
 
+def netherlands_pc4():
+    """The areas of the first four digits, by Statistics Netherlands."""
+    import geopandas as gpd
+    import pandas as pd
+    import build
+    parts, at = [], 0
+    for _ in range(100):
+        d = gpd.read_file(build.fetch(f"nl_pc4_{at}.geojson", "https://service.pdok.nl/cbs/postcode4/2024/wfs/v1_0?service=WFS&version=2.0.0&request=GetFeature&typeNames=postcode4:postcode4"
+                                      f"&count=500&startIndex={at}&propertyName=postcode&outputFormat=application/json&srsName=EPSG:4326"), engine="pyogrio")
+        if not len(d):
+            break
+        parts.append(d)
+        at += len(d)
+    g = gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), crs=4326)
+    code = g["postcode"].astype(int).astype(str)
+    return table(g, name=code, note="First 4 digits of the postal code", key=code)
+
+
 def germany_plz():
     import brotli
     import geopandas as gpd
@@ -401,9 +440,13 @@ AREAS = [
     ("pc", "world", "Poland", "Sejm constituency", poland, 41, 0.0006, "OpenStreetMap contributors (ODbL)"),
     ("ac", "us", "United States", "State legislature district", us_legislature, 6790, 0, "US Census Bureau (public domain)"),
     ("ward", "uk", "United Kingdom", "Council ward", uk_wards, 8300, 0.0002, "Office for National Statistics, Ordnance Survey (Open Government Licence v3.0)"),
+    ("ac", "au", "Australia", "State electoral division", australia_state, 415, 0.0006, "Australian Bureau of Statistics (CC BY 4.0)"),
+    ("ward", "za", "South Africa", "Municipal ward", south_africa, 4485, 0.0004, "Municipal Demarcation Board (free to use in applications with this credit)"),
     ("zip", "us", "United States", "ZIP code area", us_zip, 33791, 0, "US Census Bureau (public domain)"),
     ("zip", "uk", "United Kingdom", "Postcode district", uk_postcodes, 2683, 0, "Contains OS, Royal Mail and National Statistics data (Open Government Licence v3.0), via geoteamjulius/uk-postcode-geojson"),
     ("zip", "ca", "Canada", "Postal code area", canada_fsa, 1643, 0.0006, "Statistics Canada (Open Government Licence - Canada)"),
+    ("zip", "nl", "Netherlands", "Postcode area", netherlands_pc4, 4071, 0.0003, "Centraal Bureau voor de Statistiek (CC BY 4.0), via PDOK"),
+    ("zip", "au", "Australia", "Postcode area", australia_postcodes, 2640, 0.0008, "Australian Bureau of Statistics (CC BY 4.0)"),
     ("zip", "de", "Germany", "Postcode area (PLZ)", germany_plz, 8170, 0.0003, "OpenStreetMap contributors (ODbL), via yetzt/postleitzahlen"),
 ]
 
@@ -430,14 +473,16 @@ def load_areas(only):
             if not 0.94 * expect <= len(g) <= 1.06 * expect + 2 and not os.environ.get("WORLD_SAMPLE"):   # the sample (tests/make_world_sample.py) has a few of each
                 raise RuntimeError(f"{len(g)} areas, expected about {expect}")
             g["kind"], g["country"] = kind, country
-            g.to_parquet(keep)
+            g.to_parquet(SRC / "new.parquet")
+            (SRC / "new.parquet").replace(keep)
             print(f"{name}: {len(g)} areas, {time.time() - t0:.0f} s, e.g. {g['name'].head(3).tolist()}", flush=True)
         except Exception as e:
             print(f"::warning::{name} ({country}): {why(e)}", flush=True)
             missing[name] = why(e)
-            if not keep.exists():
+            try:
+                g = gpd.read_parquet(keep)
+            except Exception:   # none, or a damaged one
                 continue
-            g = gpd.read_parquet(keep)
             missing[name] += " (the copy from an earlier build is used)"
         got[(lid, part)].append(g)
     return got, missing
@@ -645,7 +690,7 @@ def make(only=None):
         files[key], counts[key] = build.mb(OUT / f"{key}.pmtiles"), len(g)
         for r, b in zip(g.drop(columns="geometry").to_dict("records"), g.geometry.bounds.round(3).values.tolist()):
             row = {"n": r["name"], "l": lid, "f": int(r["fid"]), "b": b, "p": ", ".join(x for x in (r.get("city"), r.get("state"), r["country"]) if isinstance(x, str) and x), "v": part}
-            if lid == "ac":
+            if key == "ac--us":
                 continue   # "State House District 12" is in 40 states: found by tapping, not by name
             rows.append(row)
             if isinstance(r.get("alt"), str) and r["alt"]:
@@ -693,7 +738,7 @@ def merge():
         if len(k) >= 2:
             fresh[k].append(r)
     mine = lambda r: r["l"] in ("town", "zip") or f"{r['l']}--{r.get('v')}" in MINE
-    old = {p.stem for p in folder.glob("*.json") if not p.stem.startswith("~") and re.search(rb'"l":"(?:town|zip)"|"v":"(?:world|us|uk)"', gzip.decompress(b) if (b := p.read_bytes())[:2] == b"\x1f\x8b" else b)}
+    old = {p.stem for p in folder.glob("*.json") if not p.stem.startswith("~") and re.search(rb'"l":"(?:town|zip)"|"v":"(?:world|us|uk|za|au)"', gzip.decompress(b) if (b := p.read_bytes())[:2] == b"\x1f\x8b" else b)}
     dropped = 0
     for k in sorted(old | set(fresh)):
         p = folder / f"{k}.json"
