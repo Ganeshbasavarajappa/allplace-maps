@@ -55,6 +55,7 @@ E = {
     "Q904": entity("Q904", {"en": "listed historical monument"}, "", {}, {}), "Q905": entity("Q905", {"en": "Kolar"}, "", {}, {}),
     "Q906": entity("Q906", {"en": "Naruhito"}, "", {}, {}), "Q907": entity("Q907", {"en": "A. Minister"}, "", {}, {}),
 }
+E["Q34600"]["sitelinks"]["enwikivoyage"] = {"site": "enwikivoyage", "title": "Kyoto"}; E["Q34600"]["claims"]["P373"] = [text('Kyoto "old" town')]
 PAGES = {
     ("en", "Kyoto"): ("Kyoto (Japanese: 京都, Kyōto [kʲoꜜːto] ), officially Kyoto City (京都市, Kyōto-shi), is the capital city of Kyoto Prefecture in the Kansai region of Japan's largest and most populous island of Honshu. As of 2020, the city had a population of 1.46 million. The city is the cultural anchor of the substantially larger Greater Kyoto, a metropolitan statistical area. Kyoto is one of the oldest municipalities in Japan, having been chosen in 794 as the new seat of Japan's imperial court by Emperor Kanmu...", "Q34600", True),
     ("kn", "ಕ್ಯೋಟೋ"): ("ಕ್ಯೋಟೋ ಜಪಾನ್ ದೇಶದ ಒಂದು ನಗರ. ಇದು ಹಿಂದೆ ಜಪಾನಿನ ರಾಜಧಾನಿಯಾಗಿತ್ತು.", "Q34600", False),
@@ -87,6 +88,18 @@ async def outside(pg, broken=False):
         if u.netloc == "earthquake.usgs.gov":
             quake = lambda m, at, where: {"type": "Feature", "properties": {"mag": m, "place": where, "time": at, "type": "earthquake", "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000shs2"}, "geometry": {"type": "Point", "coordinates": [135.6, 34.1, 64]}}
             return await give({"type": "FeatureCollection", "features": [quake(5.7, 1777714121537, "12 km SSW of <b>Kōya</b>, Japan"), quake(4.5, 1786952179360, "7 km NW of Takatsuki, Japan")] if q["latitude"] == "35.0" or q["latitude"] == "35.1" else []})
+        if u.netloc == "power.larc.nasa.gov":   # Tokyo, as it answers
+            year = lambda v: dict(zip("JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC ANN".split(), v))
+            return await give({"type": "Feature", "geometry": {"type": "Point", "coordinates": [139.75, 35.68, 38.67]}, "header": {"range": "25-year Meteorological and Solar Monthly & Annual Climatologies (January 2001 - December 2025)"}, "properties": {"parameter": {
+                "ALLSKY_SFC_SW_DWN": year([2.8078, 3.3456, 4.1117, 4.8336, 5.1353, 4.5614, 4.777, 4.9999, 3.8798, 3.0718, 2.6189, 2.465, 3.8873]), "PRECTOTCORR_SUM": year([80.43, 74.54, 123.99, 135.34, 147.63, 185.04, 152.41, 134.31, 210.63, 246.25, 119.66, 83.42, 1693.66]),
+                "T2M": year([4.66, 5.58, 8.8, 13.48, 18.22, 21.77, 25.54, 26.86, 23.61, 18.13, 12.72, 7.31, 15.61]), "T2M_RANGE": year([8.12, 8.65, 9.26, 9.37, 8.75, 7.5, 7.16, 7.37, 7.06, 7.33, 7.97, 8.08, 8.05])}}})
+        if u.netloc == "commons.wikimedia.org":
+            lat, lng = map(float, q["ggscoord"].split("|"))
+            shot = lambda i, name, a, o, about="", by="<a href='//x.org/u'>Ann <b>Other</b></a>", licence="CC BY-SA 4.0", mime="image/jpeg": {"pageid": i, "ns": 6, "title": f"File:{name}", "coordinates": [{"lat": lat + a, "lon": lng + o}], "imageinfo": [{"mime": mime, "thumburl": f"https://upload.wikimedia.org/thumb/{i}.jpg",
+                "thumbwidth": 320, "thumbheight": 213 if i % 2 else 480, "descriptionurl": f"https://commons.wikimedia.org/wiki/File:{i}", "extmetadata": {k: {"value": v} for k, v in (("Artist", by), ("LicenseShortName", licence), ("ImageDescription", about)) if v}}]}
+            far = [] if q["ggsradius"] == "1000" else [shot(9, "Hill far away.jpg", 0.05, 0.05)]
+            return await give({"query": {"pages": [shot(3, "Third <i>gate</i>.jpg", 0.004, 0), shot(1, "Gate.jpg", 0.001, 0, "<p>The <b>gate</b> in \"spring\"</p>"), shot(2, "Gate again.jpg", 0.001, 0), shot(4, "Map.png", 0.002, 0, mime="image/png"), shot(5, "No licence.jpg", 0.003, 0, licence=""), shot(6, "Nude model.jpg", 0.003, 0.001),
+                                                   shot(7, "Bridge.jpg", 0, 0.005, by="", licence="Public domain"), *far]}})
         if u.netloc == "marine-api.open-meteo.com":
             return await give({"current": {"wave_height": 1.24, "wave_period": 6.4, "sea_surface_temperature": 27.6}})
         if u.netloc == "air-quality-api.open-meteo.com":
@@ -106,7 +119,7 @@ async def outside(pg, broken=False):
             return await give({"query": {"pages": [{"title": t, "missing": True}]}})
         return await give({"query": {"pages": [{"pageid": 1, "title": t, "extract": got[0], "fullurl": f"https://{lang}.wikipedia.org/wiki/{t}", "pageprops": {"wikibase_item": got[1]},
                                                 **({"thumbnail": {"source": "https://upload.wikimedia.org/p.jpg", "width": 480, "height": 640}, "pageimage": "Some_picture.jpg"} if got[2] else {})}]}})
-    await pg.route(re.compile(r"https://([a-z]+\.wikipedia|www\.wikidata)\.org/|https://((air-quality|marine)-)?api\.open-meteo\.com/|https://earthquake\.usgs\.gov/"), answer)
+    await pg.route(re.compile(r"https://([a-z]+\.wikipedia|www\.wikidata|commons\.wikimedia)\.org/|https://power\.larc\.nasa\.gov/|https://((air-quality|marine)-)?api\.open-meteo\.com/|https://earthquake\.usgs\.gov/"), answer)
     im = io.BytesIO(); Image.linear_gradient("L").resize((120, 160)).convert("RGB").save(im, "JPEG")
     await pg.route("https://upload.wikimedia.org/**", lambda r: r.fulfill(status=200, content_type="image/jpeg", body=im.getvalue()))
 
@@ -126,7 +139,7 @@ async def main():
             b = await p.chromium.launch(args=["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
             ctx = await b.new_context(viewport={"width": 400, "height": 860}, timezone_id="Asia/Kolkata", locale="en-IN")
             pg = await ctx.new_page(); errors = []
-            pg.on("pageerror", lambda e: errors.append(str(e)))
+            pg.on("pageerror", lambda e: errors.append((e.stack or str(e))[:400]))
             await routes(pg); await outside(pg)
             files = []
             pg.on("request", lambda r: files.append(r.url) if ".pmtiles" in r.url else None)
@@ -144,7 +157,7 @@ async def main():
 
             async def find(q):
                 await pg.fill("#q", ""); await pg.fill("#q", q); await pg.wait_for_selector("#results li[data-i='0']", timeout=10000); await pg.wait_for_timeout(900)
-                return [x.replace("\n", " ") for x in (await pg.locator("#results li").all_inner_texts())]
+                return [x.replace("\n", " ") for x in (await pg.locator("#results li:not(.more)").all_inner_texts())]   # .more: the row that searches addresses
 
             # ---- a city abroad
             t = await spot("kyoto", "35.05,135.75")
@@ -163,6 +176,16 @@ async def main():
             check("CC BY-SA" in a and await pg.locator('#aboutBox a[href="https://commons.wikimedia.org/wiki/File:Some_picture.jpg"]').count() >= 1, "credit for the text and the picture")
             await pg.evaluate("document.querySelector('#grip').click()"); await pg.wait_for_timeout(400)
             await pg.evaluate("document.querySelector('#aboutBox').scrollIntoView()"); await pg.wait_for_timeout(300); await pg.screenshot(path=OUT / "world_about.png")
+            check(await pg.locator('#aboutBox a[href="https://en.wikivoyage.org/wiki/Kyoto"]').count() == 1 and await pg.locator('#aboutBox a[href="https://commons.wikimedia.org/wiki/Category:Kyoto_%22old%22_town"]').count() == 1, "links to the travel guide and to more photos")
+            await pg.evaluate("document.querySelector('#shotBox').scrollIntoView()"); await pg.wait_for_selector("#shotBox .shots li", timeout=10000); await pg.wait_for_timeout(500); await pg.screenshot(path=OUT / "world_photos.png")
+            s = await pg.evaluate("[...document.querySelectorAll('#shotBox .shots li')].map(l => [l.querySelector('img').alt, l.querySelector('small').textContent, l.querySelector('a').href])")
+            check([x[0] for x in s] == ['The gate in "spring"', "Third <i>gate</i>", "Bridge", "Hill far away"] and s[0][1] == "Ann Other, CC BY-SA 4.0 · 111 m" and s[2][1] == "Public domain · 455 m" and s[3][2] == "https://commons.wikimedia.org/wiki/File:9", f"photos around the spot with author and licence, one for each place, no drawings: {s}")
+            check([c[1]["ggsradius"] for c in CALLS if c[0] == "commons.wikimedia.org"] == ["1000", "10000"], "photos from further off only where there are few")
+            check(not any("nasa" in c[0] for c in CALLS), "the climate is asked for only on a press")
+            await pg.click("[data-act=climate]"); await pg.wait_for_selector(".clim svg", timeout=10000); c = await sheet("#climBox"); await pg.evaluate("document.querySelector('#climBox').scrollIntoView()"); await pg.screenshot(path=OUT / "world_climate.png")
+            check("Hottest in August: 8 °C by day, 1 °C at night. Coldest in January: -14 °C by day, -22 °C at night." in c and "About 1694 mm of rain and snow a year, most in October, least in February" in c and "3.9 kWh per m² a day on average, most in May" in c and "2001 to 2025" in c and "corrected for the height" in c, f"the climate, corrected for the height (3,500 m in the synthetic terrain): {c[-460:]!r}")
+            check((await pg.get_attribute(".clim svg", "aria-label")).startswith("Day and night in °C: January -14 and -22, February"), "the chart can be read aloud")
+            await pg.evaluate("document.querySelector('#aboutBox').scrollIntoView()")
             await pg.select_option("#aboutBox [data-lang]", "kn"); await pg.wait_for_function("document.querySelector('#aboutBox')?.textContent.includes('ಜಪಾನ್')", timeout=8000)
             check(True, "the article in Kannada")
             await pg.click("#aboutBox [data-about='1']"); await pg.wait_for_timeout(1500); a = await sheet("#aboutBox")
@@ -187,6 +210,9 @@ async def main():
             check(0 < t.find("wrought-iron") < t.find("Tap for its capital"), "the article comes before the borders for a landmark")
             r = await find("himalaya"); check("Himalaya" in r[0] and "Natural region" in r[0], f"seas, deserts and mountain ranges: {r[:2]}")
             r = await find("mount everest"); check("China / Nepal" in r[0], f"a mountain in two countries: {r[:1]}")
+            await pg.click("#results li[data-i='0']"); await pg.wait_for_function("document.querySelector('#planBox')?.textContent.includes('Permission')", timeout=20000); t = await sheet("#planBox")
+            check("Sagarmatha National Park" in t and "Nepal Tourism Board" in t and "Parks and reserves may need" not in t, f"permits for a place abroad: {t[:300]!r}")
+            await pg.goto(url("find2", "map=4/30/60")); await pg.wait_for_timeout(2500)
             # ---- one result for one place
             r = await find("berlin"); check(sum(x.startswith("Berlin") and "Germany" in x and "Airport" not in x and "Haupt" not in x for x in r) == 1, f"Berlin once, not as state, district and town: {r[:5]}")
             r = await find("springfield"); check(len([x for x in r if x.startswith("SpringfieldCity")]) == 2 and any("Illinois" in x for x in r), f"two Springfields with their states: {r[:4]}")
@@ -207,7 +233,9 @@ async def main():
             check("Local authority\nCamden\nIn Greater London" in t and "Nation\nEngland" in t and t.split("\n")[1] == "Local authority in Greater London, England, United Kingdom", f"the larger region, what each is called there, and today's states: {t[:300]!r}")
             check("Police force area\nMetropolitan Police" in t, "the police force")
             check("Postcode district\nWC1" in t and "London West Central: Bloomsbury" in t and "border approximate" in t, "the first part of its postcode")
-            check(await pg.locator("#sheet .row:has-text('UK Parliament constituency') .dl").count() == 0, "no download button where there is no file")
+            check(await pg.locator("#sheet .row:has-text('UK Parliament constituency') .dl").count() == 1, "a download button for a constituency")
+            check(await pg.locator('#sheet a:has-text("Land register: HM Land Registry")').count() == 1, "the land register of England")
+            await spot("edin", "55.95,-3.19", 12, None); check(await pg.locator('#sheet a:has-text("Land register: ScotLIS")').count() == 1 and await pg.locator('#sheet a:has-text("HM Land Registry")').count() == 0, "Scotland has its own")
             t = await spot("cape", "-33.935,18.415", 12, None); check("Municipal ward\nCity of Cape Town Ward 77" in t, f"a ward in South Africa: {t[:200]!r}")
             t = await spot("syd", "-33.865,151.21", 12, None); check("State electoral division\nSydney" in t and "Federal electoral division\nSydney" in t and "2000" in t, f"Sydney: {t[:300]!r}")
             t = await spot("il", "39.80,-89.65", 11, None)
@@ -221,20 +249,56 @@ async def main():
             check("Köln I" in t and "50679" in t and "Postcode area (PLZ)" in t and "Köln ist mit" in t, "constituency, postcode area, and the German article when there is no English one")
             await pg.goto(url("pc", "map=6/51/0")); await pg.wait_for_timeout(2500); await find("holborn and"); await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#aboutBox .wiki", timeout=20000); t = await sheet()
             check("Parliament constituency in United Kingdom" in t and "is a parliamentary constituency" in t, f"a constituency from the search, its article found by name: {t[:260]!r}")
+            for q, want in (("62701", ("Springfield", "County\nSangamon", "State\nIllinois", "Country\nUnited States")), ("560001", ("Taluk / Tehsil\n", "District\nBengaluru", "Country\nIndia"))):   # a code alone says nothing
+                await find(q); await pg.click("#results li[data-i='0']"); await pg.wait_for_function("q => document.querySelector('#sheet .sh-title')?.textContent === q && document.querySelector('#midBox .row')", arg=q, timeout=15000); t = await sheet("#midBox"); await pg.wait_for_selector("#climBox", timeout=10000)
+                check(all(w in t for w in want) and q not in t, f"the card of {q} says where it is: {t[:240]!r}")
+            # ---- the border of any area as a file, joined from the map's tiles
+            async def save(sel):
+                async with pg.expect_download(timeout=20000) as d: await pg.click(sel)
+                x = await d.value; return x.suggested_filename, open(await x.path(), encoding="utf-8").read()
+            t = await spot("kml", "39.80,-89.65", 11, None); n, k = await save('#sheet .dl[data-dl^="district--world:"]')
+            check(n == "Sangamon_County.kml" and "<Polygon>" in k and "geoBoundaries" in k and "<name>Sangamon" in k, f"a county as KML: {n} {k[:200]!r}")
+            await pg.goto(url("geo", "map=5/40/-95")); await pg.wait_for_timeout(2500); await find("illinois"); await pg.click("#results li:has(.tag:text('State'))"); await pg.wait_for_selector("[data-dl$=':geojson']", timeout=15000)
+            n, k = await save("[data-dl$=':geojson']"); g = json.loads(k)["features"][0]; ring = max((r[0] for r in g["geometry"]["coordinates"]), key=len); xs, ys = [c[0] for c in ring], [c[1] for c in ring]
+            size = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:]))) / 2
+            check(g["properties"]["name"] == "Illinois" and -91.6 < min(xs) < -91.4 and -87.6 < max(xs) < -86.9 and 36.9 < min(ys) < 37.1 and 42.4 < max(ys) < 42.6 and 15.2 < size < 16.6, f"a whole state as GeoJSON: {n} {min(xs)} {max(xs)} {min(ys)} {max(ys)} {size:.2f} square degrees, {len(ring)} points")
+            # ---- what an area is divided into
+            t = await sheet("#inBox"); check(t.startswith("102 districts or counties in Illinois") and "Show all 102" in t and await pg.locator("#inBox [data-in]").count() == 12, f"the counties of a state: {t[:120]!r}")
+            await pg.click("[data-act=inside-all]"); await pg.screenshot(path=OUT / "world_inside.png"); await pg.click("#inBox [data-in]:text-is('Sangamon')"); await pg.wait_for_function("document.querySelector('#sheet .sh-title')?.textContent === 'Sangamon'", timeout=10000)
+            check("sel=district--world:" in await pg.evaluate("location.hash"), "a press opens one of them")
+            await find("iowa"); await pg.click("#results li:has(.tag:text('State'))"); await pg.wait_for_selector("#inBox [data-in]", timeout=15000); await pg.click("[data-act=inside-all]"); check(await pg.locator("#inBox [data-in]:text-is('Iowa')").count() == 1, "Iowa County is in Iowa")
+            await find("kolar"); await pg.click("#results li:has(.tag:text('District'))"); await pg.wait_for_function("document.querySelector('#sheet .sh-title')?.textContent === 'Kolar' && document.querySelector('#inBox [data-in]')", timeout=15000); t = await sheet("#inBox"); check(re.match(r"\d taluks in Kolar\n", t) and "Mulbagal" in t and "Show all" not in t, f"the taluks of a district: {t!r}")
+            await pg.goto(url("fr", "map=5/47/3")); await pg.wait_for_timeout(2500); await find("france"); await pg.click("#results li:has(.tag:text('Country'))"); await pg.wait_for_selector("[data-dl$=':geojson']", timeout=15000)
+            n, k = await save("[data-dl$=':geojson']"); rings = [r[0] for r in json.loads(k)["features"][0]["geometry"]["coordinates"]]
+            lost = [w for w, x, y in (("Paris", 2.35, 48.85), ("Corsica", 9.1, 42.1), ("Guiana", -53.1, 4), ("Réunion", 55.5, -21.1), ("Mayotte", 45.15, -12.8), ("Guadeloupe", -61.6, 16.2)) if not any(min(c[0] for c in r) < x < max(c[0] for c in r) and min(c[1] for c in r) < y < max(c[1] for c in r) for r in rings)]
+            check(n.startswith("France") and not lost, f"a country with its parts far away: {n}, {len(rings)} parts, missing {lost}")
+            await pg.evaluate("localStorage.setItem('bm.about', 'false')"); await pg.goto(url("vil", "map=5/47/3")); await pg.wait_for_timeout(2500); await find("arenur"); await pg.click("#results li:has-text('Anekal')"); await pg.wait_for_selector("[data-dl$=':geojson']", timeout=15000)
+            n, k = await save("[data-dl$=':geojson']"); f = json.loads(k)["features"][0]; check(f["properties"]["name"] == "Arenur" and f["properties"]["fid"] == 613288 and len(f["geometry"]["coordinates"][0][0]) > 8, f"a village from the search, far from the map, with articles switched off: {n}")
+            await pg.evaluate("localStorage.setItem('bm.about', 'true')")
             # ---- one row for one area; the country of a coast that the coarse outlines miss; territories; today's names
             t = await spot("kl", "3.15,101.70", 11, None); check("Federal Territory\nKuala Lumpur" in t and "District\nKuala Lumpur" not in t and "Country\nMalaysia" in t, f"Kuala Lumpur is a state and its only district: {t[:260]!r}")
             t = await spot("paris", "48.86,2.31", 11, None); check("Commune\nParis" in t and "Metropolitan department\nParis\nIn Île-de-France" in t and "Commune in Île-de-France, France" in t and "Department\nParis" not in t, f"Paris: {t[:330]!r}")
             t = await spot("lagos", "6.4541,3.3947", 11, None); check("\nLagos\n" in t and "Country\nNigeria" in t and "Local government area\nLagos Island" in t, f"the nearest country and state on an island that their outlines miss: {t[:300]!r}")
             t = await spot("noumea", "-22.27,166.45", 11, None); check("Territory\nNew Caledonia\nOf France" in t, f"a territory: {t[:260]!r}")
             t = await spot("nepal", "27.70,85.32", 11, None); check("Province\nBagmati Province बागमती प्रदेश" in t and "As drawn for 2006" in t, f"Nepal's provinces of today: {t[:330]!r}")
+            t = await spot("seoul", "37.5665,126.978", 12, None); check(t.startswith("Myeong-dong 명동\nLocality in Jung-gu, Seoul, South Korea") and "District\nJung-gu 중구" in t and "Jongno" not in t, f"where the district layer puts the neighbour, the town's own outline decides: {t[:260]!r}")
+            t = await spot("brick", "3.08,101.68", 12, None); check(t.startswith("Brickfields\nLocality in Seputeh, Kuala Lumpur, Malaysia") and "County or district\nSeputeh" in t and "Federal Territory\nKuala Lumpur" in t, f"where the district is the whole state, the next area up is named: {t[:200]!r}")
+            t = await spot("ny", "40.7589,-73.9851", 12, None); check("Borough\nManhattan" in t and "City\nNew York\nAbout 88,04,190 people" in t and "County\nNew York" in t and "State\nNew York" in t, f"a city, a county and a state of one name are three places: {t[:330]!r}")
+            t = await spot("lacch", "45.3331,9.2001", 12, None); check("Town\nLacchiarella\nAbout 9,178 people" in t and "Town or municipality\nLacchiarella" in t, f"a town, and the larger area of the same name around it: {t[:260]!r}")
+            r = await find("jammu and kashmir"); await pg.click("#results li:has(.tag:text('State'))"); await pg.wait_for_function("document.querySelector('#inBox')?.textContent.includes('Anantnag')", timeout=15000); check(re.match(r"2\d districts in Jammu", await sheet("#inBox")), "Jammu & Kashmir lists its districts, however it is written")
             await pg.goto(url("names", "map=4/30/60")); await pg.wait_for_timeout(2500)
             r = await find("turkey"); check("Türkiye" in r[0] and "Country" in r[0], f"a country by its older name: {r[:2]}")
             paris = [r for r in json.loads(gzip.decompress((ROOT / "build/world/rows.json.gz").read_bytes())) if r["l"] == "town" and r["n"] == "Paris"]; check([r["p"] for r in paris] == ["France"], f"towns of France, not of Clipperton Island: {paris}")
             r = await find("brazil"); check(not any("Brazilian Island" in x for x in r), f"no disputed islets among the countries: {r[:3]}")
             await find("tokyo"); await pg.click("#results li:has(.tag:text('State'))"); await pg.wait_for_selector("#aboutBox .wiki", timeout=20000); await pg.wait_for_timeout(1500); t = await sheet(); c = [float(x) for x in re.search(r"map=([\d.]+)/([\d.-]+)/([\d.-]+)", await pg.evaluate("location.hash")).groups()]
             check("most populous city of Japan. Its islands" in t and c[0] > 7 and abs(c[2] - 139.4) < 0.7 and abs(c[1] - 35.6) < 0.7, f"Tokyo from the search, without its islands 1,000 km away: {c} {t[:200]!r}")
+            r = await find("sangamon"); check(any(x.startswith("SangamonDistrict") and "Illinois, United States" in x for x in r), f"a county with its state: {r[:3]}")
+            # the districts and the states come from different sources: at these spots on a border they disagree, and the card never mixes them
+            for at, nation, district in (("55.4254,-2.2654", "Scotland", "Scottish Borders"), ("55.5419,-2.2410", "England", "Northumberland"), ("55.0416,-3.0275", "England", "Cumbria")):
+                t = await spot("bord" + at[:5], at, 11, None); check(f"Local authority\n{district}" in t and f"Nation\n{nation}" in t and t.split("\n")[1].endswith(f"{nation}, United Kingdom"), f"on the border, in {nation}: {t[:160]!r}")
             # ---- a country's card
             await pg.goto(url("jp", "map=4/36/138")); await pg.wait_for_timeout(2500); await find("japan"); await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#factBox .row", timeout=20000); await pg.evaluate("document.querySelector('#aboutBox').scrollIntoView()"); await pg.wait_for_selector("#aboutBox .wiki", timeout=15000); await pg.wait_for_timeout(1500); t = await sheet()
+            d = await sheet("#inBox"); check(d.startswith("47 states, provinces or regions in Japan") and "Aichi" in d, f"the prefectures of Japan: {d[:100]!r}")
             await pg.evaluate("document.querySelector('#grip').click()"); await pg.evaluate("document.querySelector('#factBox').scrollIntoView()"); await pg.wait_for_timeout(400); await pg.screenshot(path=OUT / "world_country.png")
             for want in ("In Tokyo now", "Drives on the left", "Naruhito", "National Diet", "Mount Fuji 3,776 m", "Life expectancy", "$46,100", ".jp", "26 sites", "Kimigayo", "January 2026", "3 h 30 min ahead of you", "100 volts", "Plug types A (two flat pins), B (", "Japan is an island country", "Coming of Age Day", "Foundation <b>Day</b>",
                          "Rules for Indian citizens", "Safety, papers and local laws", "last changed on 12 Dec 2026", "JP, JPN", "123 million", "Estimate for 2024", "10 JPY = 5.75 INR", "1 INR = 1.74 JPY · mid-market rate of 1 Jan", "japan.go.jp"):
@@ -260,19 +324,21 @@ async def main():
             await pg.click("#sheetClose"); await pg.click("#layersBtn"); t = await sheet("#panel"); await pg.screenshot(path=OUT / "world_layers.png")
             check("Overlays: Worldwide" in t and "Overlays: India and other countries" in t and "Town or municipality (outside India)" in t, "overlays by country")
             # ---- switched off: nobody outside is asked
+            await pg.goto(url("town", "map=5/36/138")); await pg.wait_for_timeout(2500); await find("uji"); await pg.click("#results li:has(.tag:text('City'))"); await pg.wait_for_selector("#climBox [data-act=climate]", timeout=15000)
             await pg.click("#menuBtn"); await pg.screenshot(path=OUT / "world_menu.png"); await pg.uncheck("[data-look]"); CALLS.clear()
+            check(await pg.evaluate("document.querySelectorAll('#climBox, #aboutBox > *, #shotBox > *').length") == 0, "the switch also empties the card of a town from the search")
             await spot("off", "35.05,135.75", 11, None); await pg.wait_for_timeout(1500)
             check(not CALLS and await pg.locator("#aboutBox").count() == 0 and "Local time" not in await sheet(), f"switched off in the menu: no article, no weather, no requests: {CALLS}")
             await pg.evaluate("localStorage.setItem('bm.about', 'true')")
             check(not errors, f"no page errors: {errors[:3]}")
             # ---- services that ask for a pause, and no connection
-            pg2 = await ctx.new_page(); pg2.on("pageerror", lambda e: errors.append(str(e))); await routes(pg2); await outside(pg2, broken=True); CALLS.clear(); pg = pg2
+            pg2 = await ctx.new_page(); pg2.on("pageerror", lambda e: errors.append((e.stack or str(e))[:400])); await routes(pg2); await outside(pg2, broken=True); CALLS.clear(); pg = pg2
             await pg.goto(url("busy", "map=11/35.05/135.75&at=35.05,135.75")); await pg.wait_for_selector("#sheet .rows .row", timeout=20000); await pg.evaluate("document.querySelector('#aboutBox').scrollIntoView()"); await pg.wait_for_function("document.querySelector('#aboutBox')?.textContent.includes('No article found')", timeout=15000)
             wm = [c for c in CALLS if "wiki" in c[0]]
             check(len(wm) <= 3 and "Local time" not in await sheet(), f"when Wikipedia asks for a pause, the app stops asking ({len(wm)} requests) and the card stays usable")
             check(not errors, f"no page errors: {errors[:3]}")
             # ---- a wide screen
-            wide = await b.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark"); pg = await wide.new_page(); pg.on("pageerror", lambda e: errors.append(str(e))); await routes(pg); await outside(pg)
+            wide = await b.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark"); pg = await wide.new_page(); pg.on("pageerror", lambda e: errors.append((e.stack or str(e))[:400])); await routes(pg); await outside(pg)
             await spot("wide", "35.05,135.75", 11); await pg.screenshot(path=OUT / "world_wide.png"); check(not errors, f"no page errors on a wide screen: {errors[:3]}")
             await b.close()
     finally:

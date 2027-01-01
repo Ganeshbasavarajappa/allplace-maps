@@ -1,7 +1,8 @@
-/* What is known about a place: an article and a picture from Wikipedia, facts from Wikidata, weather and local time from
-   Open-Meteo, earthquakes from the US Geological Survey. This file only asks and reads; app.js draws. Every function gives null when there is nothing, no connection, or
-   the service asks for a pause. Terms: Wikipedia text CC BY-SA 4.0 and Wikidata CC0 (at most 3 requests at a time, and a
-   pause when they say so); Open-Meteo CC BY 4.0, free for non-commercial use. */
+/* What is known about a place: an article and a picture from Wikipedia, facts from Wikidata, photos from Wikimedia Commons, weather and
+   local time from Open-Meteo, the climate from NASA, earthquakes from the US Geological Survey. This file only asks and reads; app.js
+   draws. Every function gives null when there is nothing, no connection, or the service asks for a pause. Terms: Wikipedia text CC BY-SA
+   4.0 and Wikidata CC0 (at most 3 requests at a time, and a pause when they say so), photos with their author and licence; Open-Meteo
+   CC BY 4.0, free for non-commercial use; NASA and USGS public domain. */
 window.ABOUT = (() => {
 'use strict';
 // languages offered for the articles: code -> its own name
@@ -9,6 +10,7 @@ const LANGS = { en: 'English', hi: 'हिन्दी', kn: 'ಕನ್ನಡ', 
   ar: 'العربية', cs: 'Čeština', da: 'Dansk', de: 'Deutsch', el: 'Ελληνικά', es: 'Español', fa: 'فارسی', fi: 'Suomi', fr: 'Français', he: 'עברית', hu: 'Magyar', id: 'Bahasa Indonesia', it: 'Italiano', ja: '日本語', ko: '한국어', ms: 'Bahasa Melayu',
   nl: 'Nederlands', no: 'Norsk', pl: 'Polski', pt: 'Português', ro: 'Română', ru: 'Русский', sr: 'Српски', sv: 'Svenska', sw: 'Kiswahili', th: 'ไทย', tr: 'Türkçe', uk: 'Українська', vi: 'Tiếng Việt', zh: '中文' };
 const AGENT = { 'Api-User-Agent': 'EveryplaceMaps/1.10 (https://github.com/Ganeshbasavarajappa/allplace-maps)' };
+const VOYAGE = new Set('en de fr it es nl pl pt ru sv vi zh he hi fa fi el ro uk bn ja tr'.split(' '));   // languages of Wikivoyage, the travel guide
 const qid = v => (v && /^Q?[1-9]\d*$/.test(String(v)) ? 'Q' + String(v).replace('Q', '') : null);
 
 /* ---- asking: at most three at a time; the last answers are kept; a pause when the service wants one */
@@ -46,7 +48,7 @@ async function plain(url) {   // Open-Meteo: 10,000 requests a day for one addre
 async function entity(q, lang, brief) {   // brief: without the statements, which are long for a country
   q = qid(q);
   if (!q) return null;
-  const d = await wiki('www.wikidata.org', { action: 'wbgetentities', ids: q, props: brief ? 'descriptions|sitelinks' : 'labels|descriptions|claims|sitelinks', languages: [...new Set([lang, 'en', 'mul'])].join('|'), sitefilter: Object.keys(LANGS).map(l => `${l}wiki`).join('|') });
+  const d = await wiki('www.wikidata.org', { action: 'wbgetentities', ids: q, props: brief ? 'descriptions|sitelinks' : 'labels|descriptions|claims|sitelinks', languages: [...new Set([lang, 'en', 'mul'])].join('|'), sitefilter: [...Object.keys(LANGS).map(l => `${l}wiki`), ...new Set([VOYAGE.has(lang) ? `${lang}wikivoyage` : 'enwikivoyage', 'enwikivoyage'])].join('|') });
   const e = d?.entities?.[q] || Object.values(d?.entities || {})[0];   // a merged item answers under its new number
   return e && !('missing' in e) ? e : null;
 }
@@ -107,6 +109,9 @@ async function leaders(q, lang) {   // of a country, now: {head, gov}, and its o
   return head || gov || site ? { head, gov: gov === head ? '' : gov, site } : null;
 }
 const article = (e, lang) => { for (const l of [lang, 'en', ...Object.keys(LANGS)]) { const t = e?.sitelinks?.[`${l}wiki`]?.title; if (t) return { lang: l, title: t }; } return null; };
+const under = t => encodeURIComponent(t.replace(/ /g, '_'));
+const guide = (e, lang) => { for (const l of [lang, 'en']) { const t = e?.sitelinks?.[`${l}wikivoyage`]?.title; if (t) return `https://${l}.wikivoyage.org/wiki/${under(t)}`; } return ''; };
+const gallery = e => { const c = valueOf(best(e, 'P373')[0] || {}); return typeof c === 'string' ? `https://commons.wikimedia.org/wiki/Category:${under(c)}` : ''; };   // its photos on Wikimedia Commons
 const readable = e => Object.keys(LANGS).filter(l => e?.sitelinks?.[`${l}wiki`]);
 
 /* ---- Wikipedia: the beginning of an article with its picture */
@@ -150,6 +155,34 @@ async function seek(name, ll, lang) {
   return null;
 }
 
+/* ---- Wikimedia Commons: photos taken around a point, nearest first, one for each spot, with their authors and licences */
+const plainText = h => new DOMParser().parseFromString(String(h || ''), 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
+const ADULT = /\b(nud(e|es|ity|ist|ists)|naked|topless|porn\w*|erotic\w*|penis|vulva)\b/i;   // children use maps too
+const clip = (t, n) => (t.length > n ? `${t.slice(0, n - 1).trim()}…` : t);
+async function photos(ll) {   // [{src, w, h, page, text, by, licence, d}]; the spot is rounded to about 100 m
+  for (const radius of [1000, 10000]) {   // further off only where there are few
+    const d = await wiki('commons.wikimedia.org', { action: 'query', generator: 'geosearch', ggscoord: `${ll.lat.toFixed(3)}|${ll.lng.toFixed(3)}`, ggsradius: String(radius), ggslimit: '50', ggsnamespace: '6',
+      prop: 'imageinfo|coordinates', colimit: '50', iiprop: 'url|mime|extmetadata', iiurlwidth: '320', iiextmetadatafilter: 'Artist|LicenseShortName|ImageDescription' });
+    if (!d) return null;
+    const had = new Set(), list = (d.query?.pages || []).map(p => {
+      const i = p.imageinfo?.[0], m = i?.extmetadata || {}, c = p.coordinates?.[0], title = String(p.title || '').replace(/^File:|\.\w+$/g, '');
+      return i && c ? { src: i.thumburl || '', w: i.thumbwidth, h: i.thumbheight, page: i.descriptionurl || '', text: clip(plainText(m.ImageDescription?.value) || title, 140), title, by: clip(plainText(m.Artist?.value), 50), licence: plainText(m.LicenseShortName?.value), mime: i.mime, d: km(ll, { lat: c.lat, lng: c.lon }), at: `${c.lat.toFixed(4)},${c.lon.toFixed(4)}` } : null;
+    }).filter(x => x && x.mime === 'image/jpeg' && x.licence && x.src.startsWith('https://upload.wikimedia.org/') && x.page.startsWith('https://commons.wikimedia.org/') && !ADULT.test(`${x.title} ${x.text}`))
+      .sort((a, b) => a.d - b.d).filter(x => !had.has(x.at) && had.add(x.at)).slice(0, 12);
+    if (list.length >= 4 || radius > 1000) return list;
+  }
+}
+
+/* ---- NASA POWER: the usual weather of each month, averages over 25 years for an area about 50 km wide */
+async function climate(ll) {   // {months: [{t: mean, range: day minus night, rain: mm, sun: kWh per m² a day}], sun: of the year, ele: height of that area, from, to}; the spot is rounded to about 10 km
+  const d = await plain(`https://power.larc.nasa.gov/api/temporal/climatology/point?parameters=T2M,T2M_RANGE,PRECTOTCORR_SUM,ALLSKY_SFC_SW_DWN&community=RE&longitude=${ll.lng.toFixed(1)}&latitude=${ll.lat.toFixed(1)}&format=JSON`);
+  const get = (k, m) => { const v = d?.properties?.parameter?.[k]?.[m]; return Number.isFinite(v) && v > -900 ? v : null; };   // -999: not known
+  const months = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ').map(m => ({ t: get('T2M', m), range: get('T2M_RANGE', m), rain: get('PRECTOTCORR_SUM', m), sun: get('ALLSKY_SFC_SW_DWN', m) }));
+  if (months.some(m => m.t === null || m.range === null || m.rain === null)) return null;
+  const years = String(d.header?.range || '').match(/\b(?:19|20)\d\d\b/g) || [];
+  return { months, sun: months.every(m => m.sun !== null) ? get('ALLSKY_SFC_SW_DWN', 'ANN') : null, ele: d.geometry?.coordinates?.[2], from: years[0] || '', to: years[1] || '' };
+}
+
 /* ---- Open-Meteo: weather, air and local time */
 const SKY = { 0: 'clear sky', 1: 'mostly clear', 2: 'partly cloudy', 3: 'cloudy', 45: 'fog', 48: 'freezing fog', 51: 'light drizzle', 53: 'drizzle', 55: 'heavy drizzle', 56: 'freezing drizzle', 57: 'freezing drizzle', 61: 'light rain', 63: 'rain', 65: 'heavy rain', 66: 'freezing rain', 67: 'freezing rain',
   71: 'light snow', 73: 'snow', 75: 'heavy snow', 77: 'snow grains', 80: 'light showers', 81: 'showers', 82: 'violent showers', 85: 'snow showers', 86: 'heavy snow showers', 95: 'thunderstorm', 96: 'thunderstorm with hail', 99: 'thunderstorm with hail' };
@@ -182,5 +215,5 @@ function clock(zone) {   // the time there now, and how far it is from here
     return { text, diff: min ? `${h ? `${h} h` : ''}${h && m ? ' ' : ''}${m ? `${m} min` : ''} ${min > 0 ? 'ahead of' : 'behind'} you` : '' };
   } catch { return null; }
 }
-return { LANGS, qid, entity, names, facts, leaders, article, readable, page, around, seek, weather, quakes, clock, word, shorten };
+return { LANGS, qid, entity, names, facts, leaders, article, guide, gallery, readable, page, around, seek, photos, climate, weather, quakes, clock, word, shorten };
 })();

@@ -77,10 +77,16 @@
 - [x] South Africa's wards of 2026, postcode areas of the Netherlands and Australia, Australia's state electoral divisions, American school districts, British police force areas
 - [x] States and provinces of today with detailed borders in every country, each called what it is called there ("Regency or city", "Local authority")
 - [x] Earthquakes near a place, strong sun, visa rules and travel advice, population estimates of 2025
+- [x] Streets and addresses anywhere in the world, in the search box and in Directions
+- [x] Every border in the world as KML or GeoJSON, not only India's
+- [x] Land registers of other countries, and the permits of well-known treks and sights abroad
+- [x] Photos taken around any spot, a link to its travel guide, and the climate through the year
+- [x] Lists to browse: the states of every country, the districts of every state, the taluks of every district in India
+- [x] The state of every county or district abroad in the search, and one answer where two sources disagree along a border
 - [x] One row for one area, the larger region (Greater London, England), and the right country on coasts and atolls that the coarse outlines miss
 
 ## Next (each is a GitHub issue)
-0. **Streets, shops and addresses in From / To**: needs a geocoder whose terms allow it (Photon and Nominatim could not be tested yet)
+0. **An address server of our own** (Photon), if the public ones get too slow for the number of visitors
 1. **Accounts and sync** (#10): needs the owner's Supabase project.
 2. **Karnataka hoblis** (#2) and **census-year districts** (#28): need permission from K-GIS and India State Stories.
 3. **Villages of Arunachal Pradesh, Meghalaya, Manipur and Nagaland** (#5): the open sources cover 0 to 24% of the land.

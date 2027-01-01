@@ -94,6 +94,14 @@ jobs:
             spots-${{ hashFiles('pipeline/spots.py', 'pipeline/requirements.txt') }}-${{ steps.ver.outputs.month }}-
             spots-
 
+      # Wikidata's answers of earlier runs, also of those that were not complete: for a question that is refused this time.
+      - name: Restore earlier answers about landmarks
+        uses: actions/cache/restore@v4
+        with:
+          path: build/spots/src
+          key: wikidata-${{ github.run_id }}
+          restore-keys: wikidata-
+
       - name: Decide whether to make the places data again
         id: places
         run: echo "build=${{ (!startsWith(steps.spots.outputs.cache-matched-key, format('spots-{0}-{1}-', hashFiles('pipeline/spots.py', 'pipeline/requirements.txt'), steps.ver.outputs.month)) || inputs.rebuild) && 'yes' || 'no' }}" >> "$GITHUB_OUTPUT"
@@ -165,7 +173,7 @@ jobs:
       - name: Build the places data
         id: mkspots
         if: steps.places.outputs.build == 'yes'
-        timeout-minutes: 60   # a service that refuses must not cost the deploy
+        timeout-minutes: 90   # a service that refuses must not cost the deploy
         continue-on-error: true
         run: |
           export PATH="$HOME/tippecanoe-bin:$PATH"
@@ -180,6 +188,13 @@ jobs:
         with:
           path: build/spots
           key: spots-${{ hashFiles('pipeline/spots.py', 'pipeline/requirements.txt') }}-${{ steps.ver.outputs.month }}-${{ github.run_id }}
+
+      - name: Save the answers about landmarks
+        if: always() && steps.places.outputs.build == 'yes' && hashFiles('build/spots/src/*.csv') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: build/spots/src
+          key: wikidata-${{ github.run_id }}
 
       - name: Build the world data
         id: mkworld

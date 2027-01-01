@@ -68,13 +68,15 @@ MUST = [{"name": "Sabarimala", "alt": "Shabarimala;Sabarimalai;Sabarimala Ayyapp
 INDIA_BOX = (67.5, 6.0, 98.0, 37.6)
 
 
+MISSING = []   # answers that this build does without: it is not kept for later runs then
 _refused = False   # the service gave no answer to one question after all tries: the next ones get a single try
 
 
 def sparql(name: str, query: str, pd, build):
-    """Rows from Wikidata, by way of QLever: its public copy answers in a second what Wikidata's own service gives up on."""
+    """Rows from Wikidata, by way of QLever: its public copy answers in a second what Wikidata's own service gives up on.
+    An answer is kept in build/spots/src, for a run in which the service refuses."""
     global _refused
-    f = build.RAW / f"wikidata_{name}.csv"
+    f, older = build.RAW / f"wikidata_{name}.csv", OUT / "src" / f"wikidata_{name}.csv"
     if not f.exists():
         build.RAW.mkdir(parents=True, exist_ok=True)
         tmp, code = f.with_suffix(".part"), ""
@@ -90,10 +92,15 @@ def sparql(name: str, query: str, pd, build):
             print(f"  Wikidata {name}: answer {code}", flush=True)
         else:
             _refused = True
-            raise RuntimeError(f"Wikidata {name}: answer {code}")
-        if not tmp.read_bytes()[:200].lstrip(b"\xef\xbb\xbf").startswith(b"item"):
-            raise RuntimeError(f"Wikidata {name}: {tmp.read_bytes()[:200]!r}")
-        tmp.replace(f)
+        if code == "200" and tmp.read_bytes()[:200].lstrip(b"\xef\xbb\xbf").startswith(b"item"):
+            tmp.replace(f)
+            older.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(f, older)
+        elif older.exists():
+            print(f"::warning::Wikidata {name}: answer {code}, the one of an earlier build is used")
+            shutil.copy(older, f)
+        else:
+            raise RuntimeError(f"Wikidata {name}: answer {code} {tmp.read_bytes()[:200]!r}" if tmp.exists() else f"Wikidata {name}: answer {code}")
     d = pd.read_csv(f, dtype=str, keep_default_na=False)
     d["q"] = pd.to_numeric(d["item"].str.extract(r"Q(\d+)>?$")[0], errors="coerce")
     return d[d["q"].notna()].assign(q=lambda x: x["q"].astype("int64"))
@@ -115,9 +122,15 @@ def landmarks(pd, build):
     w = pd.concat(parts, ignore_index=True).sort_values("turn", kind="stable").drop_duplicates("q")[["q", "name", "lat", "lon", "n", "k"]]
     w["alt"], w["h"] = "", False
     try:
-        every = " ".join("wd:" + c for _, _, cs in LANDMARKS for c in cs.split())
-        o = sparql("names", f"""SELECT DISTINCT ?item ?alt WHERE {{ VALUES ?class {{ {every} }} ?item wdt:P31/wdt:P279* ?class . ?item wikibase:sitelinks ?links . FILTER (?links >= {KNOWN}) ?item wdt:P625 ?at .
-            {{ ?item skos:altLabel ?alt . FILTER (LANG(?alt) = "en") }} UNION {{ ?item rdfs:label ?alt . FILTER ({' || '.join(f'LANG(?alt) = "{x}"' for x in LANGS)}) }} }}""", pd, build)
+        famous, some, got = sorted(w["q"][w["n"] >= KNOWN]), 4000, []   # by their numbers, some at a time: asked by kind, in one question, the service gave up
+        for i in range(0, len(famous), some):
+            try:
+                got.append(sparql(f"names{i // some}", f"""SELECT DISTINCT ?item ?alt WHERE {{ VALUES ?item {{ {' '.join(f'wd:Q{q}' for q in famous[i:i + some])} }}
+                    {{ ?item skos:altLabel ?alt . FILTER (LANG(?alt) = "en") }} UNION {{ ?item rdfs:label ?alt . FILTER ({' || '.join(f'LANG(?alt) = "{x}"' for x in LANGS)}) }} }}""", pd, build))
+            except Exception as e:   # the others still count; the next run asks again
+                print(f"::warning::some landmarks without their names in other languages: {type(e).__name__}: {e}")
+                MISSING.append(f"names{i // some}")
+        o = pd.concat(got)
         names = o[~o["alt"].str.contains(";")].groupby("q")["alt"].agg(lambda a: ";".join(dict.fromkeys(a)))
         w["alt"] = w["q"].map(names).fillna("")
     except Exception as e:
@@ -480,7 +493,7 @@ def make():
 
     # The whole site must stay under 1 GB: if these places take too much of it, the least known ones outside India go first
     for lowest in (4, 3, 2, 1):   # 4: all; 3: without the obscure peaks, dams, passes and rivers; then by importance
-        plain = g["k"].isin(["peak", "dam", "pass", "river", "lake", "island"]) & (g["i"] == 3) & ~mark
+        plain = g["k"].isin(["peak", "dam", "pass", "river", "lake", "island"]) & (g["i"] == 3) & (g["src"] != -1)   # landmarks stay
         keep = ((g["country"] == "India") | (g["i"] <= lowest) & (~plain | (lowest == 4)) | (g["src"] == 3)).values
         count, rows = write_out(g[keep], zoom[keep], build)
         tiles, packed = (OUT / "spot.pmtiles").stat().st_size / 1e6, (OUT / "rows.json.gz").stat().st_size / 1e6
@@ -489,7 +502,7 @@ def make():
             break
     beginnings = Counter(build.shard_key(r["n"]) for r in rows)
     print("largest search files (rows):", beginnings.most_common(10))
-    info = {"built": datetime.now(timezone.utc).strftime("%Y%m%d%H%M"), "count": count, "rows": len(rows), "kinds": dict(Counter(g["k"])), "partial": partial,
+    info = {"built": datetime.now(timezone.utc).strftime("%Y%m%d%H%M"), "count": count, "rows": len(rows), "kinds": dict(Counter(g["k"])), "partial": partial or bool(MISSING),
             "mb": round((OUT / "spot.pmtiles").stat().st_size / 1e6, 1)}
     (OUT / "info.json").write_text(json.dumps(info))
     print(info)

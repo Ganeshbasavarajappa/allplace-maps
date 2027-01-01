@@ -8,6 +8,9 @@
    together (ph/f, w/v, q/k, z/j, an h after a consonant, doubled letters): Bangalore and Bengaluru are both "bnglr",
    Tumkur and Tumakuru "tmkr", Chhattisgarh and Chattisgarh "ctsgr". web/app.js skeleton() must make the same ones.
 
+3. What each area is divided into: web/search/~~<country>.json = {"": its states, "<state>": its districts}, and for India also
+   ~~india-<state>.json = {"<district>": its taluks}. Names as area_key() writes them, lists of [name, fid].
+
 usage: python pipeline/search_index.py [web/search]
 """
 import gzip
@@ -70,6 +73,32 @@ def read(p: Path):   # plain, or already gzipped by pipeline/pack.py
     return json.loads(gzip.decompress(b) if b[:2] == b"\x1f\x8b" else b)
 
 
+def area_key(name: str) -> str:   # as areaKey() in web/app.js: one source writes "Jammu & Kashmir", another "Jammu and Kashmir"
+    return norm(re.sub(r"\band\b|&", " ", name, flags=re.I))
+
+
+def divisions(shards: dict) -> dict:
+    files = defaultdict(lambda: defaultdict(list))
+    states = {(area_key(r["p"]), area_key(r["n"])) for rows in shards.values() for r in rows if r["l"] == "state"}
+    for rows in shards.values():
+        for r in rows:
+            if r["l"] not in ("state", "district", "taluk") or r.get("d") or r["n"].startswith("Disputed"):
+                continue
+            *within, top = r["p"].split(", ")
+            if r["l"] == "state":
+                file, part = area_key(r["p"]), ""
+            elif r["l"] == "taluk":
+                file, part = f"india-{area_key(top)}", area_key(", ".join(within))
+            elif r.get("v") == "in":
+                file, part = "india", area_key(r["p"])
+            elif within or (area_key(top), area_key(r["n"])) in states:   # abroad: "Illinois, United States"; Iowa County in Iowa doesn't repeat the name
+                file, part = area_key(top), area_key(", ".join(within) or r["n"])
+            else:
+                continue   # its state is not known
+            files[file][part].append([r["n"], r["f"]])
+    return {f: {p: v for p, v in parts.items() if len(v) > 1 or area_key(v[0][0]) != p} for f, parts in files.items()}   # not a state that is its own only district
+
+
 def main(folder: str = "web/search"):
     out = Path(folder)
     shards = {p.stem: read(p) for p in sorted(out.glob("*.json")) if not p.stem.startswith("~")}
@@ -126,6 +155,12 @@ def main(folder: str = "web/search"):
         (out / f"~{k}.json").write_text(text)
         size += len(text.encode())
         digest.update(k.encode() + text.encode())
+    # 3. what each area is divided into
+    areas = divisions(shards)
+    for k in sorted(areas):
+        text = json.dumps({p: sorted(v) for p, v in sorted(areas[k].items())}, ensure_ascii=False, separators=(",", ":"))
+        (out / f"~~{k}.json").write_text(text)
+        digest.update(k.encode() + text.encode())
     for key in sorted(changed):
         digest.update(key.encode() + json.dumps(shards[key], ensure_ascii=False, separators=(",", ":")).encode())
     # the app puts this in the search files' URLs (?v=<built>-<search>), so a browser never mixes an old shard with a new index
@@ -134,7 +169,7 @@ def main(folder: str = "web/search"):
         b = json.loads(build.read_text())
         b["search"] = digest.hexdigest()[:10]
         build.write_text(json.dumps(b, ensure_ascii=False, separators=(",", ":")))
-    print(f"{sum(len(v) for v in added.values())} renamed-place rows; sound-alike index: {n} names in {len(index)} files, {size / 1e6:.1f} MB")
+    print(f"{sum(len(v) for v in added.values())} renamed-place rows; sound-alike index: {n} names in {len(index)} files, {size / 1e6:.1f} MB; divisions of {len(areas)} countries and Indian states")
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ usage:
   python pipeline/build.py --villages KARNATAKA --police Karnataka   # quick local build
   python pipeline/build.py --only village,ac      # rebuild some layers, keep the rest
 """
-import argparse, io, json, os, re, shutil, subprocess, sys, time, unicodedata, urllib.request, zipfile, zlib
+import argparse, io, json, math, os, re, shutil, subprocess, sys, time, unicodedata, urllib.request, zipfile, zlib
 from collections import defaultdict
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
@@ -266,6 +266,27 @@ def main_box(g) -> tuple[list, list | None]:
     return [round(float(v), 3) for v in box], [round(p.x, 4), round(p.y, 4)]
 
 
+def area_box(g) -> dict:
+    """What the search files say about where an area is. b, c: see main_box(). far: the boxes of its parts outside b (French
+    Guiana, the Galápagos), neighbours in one box, so that a download leaves nothing out."""
+    b, c = main_box(g)
+    row = {"b": b, **({"c": c} if c else {})}
+    parts = shapely.bounds(shapely.get_parts(g))
+    out = [p for p in parts if not any(p[0] + t >= b[0] - 0.001 and p[2] + t <= b[2] + 0.001 for t in (0, 360)) or p[1] < b[1] - 0.001 or p[3] > b[3] + 0.001]
+    far = []
+    for p in out:
+        p, near = [float(v) for v in p], True
+        while near:   # joined with the boxes around it
+            near = next((q for q in far if p[0] <= q[2] + 1 and q[0] <= p[2] + 1 and p[1] <= q[3] + 1 and q[1] <= p[3] + 1), None)
+            if near:
+                far.remove(near)
+                p = [min(p[0], near[0]), min(p[1], near[1]), max(p[2], near[2]), max(p[3], near[3])]
+        far.append(p)
+    if far:
+        row["far"] = [[math.floor(x0 * 100) / 100, math.floor(y0 * 100) / 100, math.ceil(x1 * 100) / 100, math.ceil(y1 * 100) / 100] for x0, y0, x1, y1 in far]
+    return row
+
+
 _INDIA = None
 
 
@@ -360,7 +381,7 @@ def world_states() -> gpd.GeoDataFrame:
     pts = gpd.GeoDataFrame({"i": np.arange(len(ne))}, geometry=ne.geometry.representative_point().values, crs=4326)
     by_code = ne[ne["code"] != ""].drop_duplicates("code").set_index("code")
     names = {c: n for c, n in zip(lands["iso2"][::-1], lands["name"][::-1]) if c}   # the first one of a code counts
-    got, used, left, known = [], {}, {}, {}
+    got, used, left, known, size = [], {}, {}, {}, shapely.area(ne.geometry.values)
     for cc, g in regions():
         known |= {c: (n, qid(q)) for c, n, q in zip(g["region"], g["name"], g["wd"]) if isinstance(c, str)}
         mine = np.flatnonzero((ne["iso2"] == cc).values)
@@ -370,17 +391,18 @@ def world_states() -> gpd.GeoDataFrame:
         at = gpd.sjoin(gpd.GeoDataFrame(geometry=g.geometry.representative_point().values, crs=4326), lands[["iso2", "geometry"]], predicate="within")
         g = g.drop(index=at.index[~at["iso2"].isin([cc, ""])].unique()).reset_index(drop=True)   # claimed by two countries: as on the country map
         once = gpd.sjoin(pts.iloc[mine], g[["geometry"]], predicate="within")["i"].value_counts()
-        share = (once == 1).sum() / len(mine)
-        if share < 0.85:   # only some of them, or two levels on top of each other
-            left[cc] = f"{len(g)} for {len(mine)}, {share:.0%} in one of them"
+        sole = once.index[once == 1].values
+        share, land = len(sole) / len(mine), size[sole].sum() / size[mine].sum()
+        if share < 0.85 and not (share >= 0.6 and land >= 0.95):   # only some of them, or two levels on top of each other. A few islets may be missing (Australia, the Netherlands)
+            left[cc] = f"{len(g)} for {len(mine)}, {share:.0%} in one of them, {land:.0%} of the land"
             continue
         code, en, prim = g["region"].fillna("").astype(str), g["en"].map(tidy), g["name"].map(tidy)
-        name = en.where(en != "", code.map(by_code["name"]).fillna(prim))
-        t = code.map(by_code["t"]).fillna("")
+        name = en.where(en != "", code.map(by_code["name"]).astype(object).fillna(prim))
+        t = code.map(by_code["t"]).astype(object).fillna("")
         kind = g["kind"].fillna("").astype(str).str.replace("_", " ") if "kind" in g else pd.Series("", index=g.index)
         t = t.where(t != "", kind.replace({"country": "nation", "administrative": "", "region": "region", "locality": ""}).str.capitalize())
         wd = g["wd"].map(qid)
-        got.append(gpd.GeoDataFrame({"name": name, "country": names.get(cc, ""), "code": code, "iso2": cc, "t": t, "wd": wd.where(wd != "", code.map(by_code["wd"]).fillna("")), "within": "",
+        got.append(gpd.GeoDataFrame({"name": name, "country": names.get(cc, ""), "code": code, "iso2": cc, "t": t, "wd": wd.where(wd != "", code.map(by_code["wd"]).astype(object).fillna("")), "within": "",
                                      "local": [own_name(a, b) for a, b in zip(prim, name)]}, geometry=g.geometry.values, crs=4326))
         used[cc] = len(g)
     if not got:
@@ -397,6 +419,7 @@ def world_states() -> gpd.GeoDataFrame:
     rest = rest.drop(index=twice)
     rest["local"] = [own_name(known.get(c, ("",))[0], n) for c, n in zip(rest["code"], rest["name"])]
     rest["wd"] = [w or known.get(c, ("", ""))[1] for c, w in zip(rest["code"], rest["wd"])]
+    rest["o"] = 1   # a coarse outline: near a border the app believes the district more
     REPORT.setdefault("notes", {})["states outside India"] = {"from Overture": len(st), "of countries": len(used), "from Natural Earth": len(rest), "most": dict(sorted(used.items(), key=lambda x: -x[1])[:25]),
                                                               "left out": left, "added to Overture's": {c: n for c, n in rest["country"][rest["iso2"].isin(used)].value_counts().items()}}
     return pd.concat([st, rest], ignore_index=True)
@@ -407,12 +430,12 @@ def build_state(args):
         world = world_states()
     except Exception as e:
         warn(f"state: Natural Earth's coarser states outside India this build ({type(e).__name__}: {e})")
-        world = ne_states(BUILT["country"] if "country" in BUILT else build_country(args))
+        world = ne_states(BUILT["country"] if "country" in BUILT else build_country(args)).assign(o=1)
     st = clean(gpd.read_parquet(fetch("SOI_States.parquet")))
     names = st["STATE_C"].map(tidy).str.replace(r"^Disputed", "Disputed area", regex=True)
     ind = gpd.GeoDataFrame({"name": names, "country": "India", "code": st["State_LGD"].astype(str)}, geometry=st.geometry, crs=4326)
     add_names(ind, "state")
-    return pd.concat([ind, world.drop(columns="iso2")], ignore_index=True)
+    return pd.concat([ind, world.drop(columns="iso2").assign(rank=size_rank(world).astype(object))], ignore_index=True)
 
 
 def build_district(args):
@@ -421,18 +444,26 @@ def build_district(args):
     ind = gpd.GeoDataFrame({"name": d.dtname.map(tidy), "state": d.stname.map(tidy), "code": d.dist_lgd.fillna(0).astype(int),
                             "_minzoom": LAYERS["district"]["tiles"][0], "_rank": 0, "_part": "in"}, geometry=d.geometry, crs=4326)
     world = world_districts(args)   # if this fails the build stops and the live site stays as it is, rather than losing 48,000 districts
-    try:   # d: the whole state (Kuala Lumpur): one row in the card is enough
+    try:   # its state: thirty counties of the USA are called Washington. And d: the whole state (Kuala Lumpur): one row in the card is enough
         st = BUILT["state"]
-        at = gpd.sjoin(gpd.GeoDataFrame({"i": np.arange(len(world))}, geometry=world.geometry.representative_point().values, crs=4326), st[["geometry"]], predicate="within").drop_duplicates("i")
+        pts = gpd.GeoDataFrame({"i": np.arange(len(world))}, geometry=world.geometry.representative_point().values, crs=4326)
+        at = gpd.sjoin(pts, st[["geometry"]], predicate="within").drop_duplicates("i")
+        off = gpd.sjoin_nearest(pts[~pts["i"].isin(at["i"])], st[["geometry"]], max_distance=0.1).drop_duplicates("i")   # on a coast
+        state = np.full(len(world), "", dtype=object)
+        for x in (at, off):
+            same = st["country"].values[x["index_right"].values] == world["country"].values[x["i"].values]
+            state[x["i"].values[same]] = st["name"].values[x["index_right"].values[same]]
+        world["state"] = state
         i, k = at["i"].values, at["index_right"].values
         share = shapely.area(world.geometry.values)[i] / np.maximum(shapely.area(st.geometry.values)[k], 1e-12)
         whole = i[(share > 0.8) & (share < 1.25)]   # not one that reaches over several small states
         d = np.full(len(world), "", dtype=object)
         d[whole] = 1
         world["d"] = d
-        REPORT.setdefault("notes", {})["districts that are a whole state"] = {"count": len(whole), "e.g.": world["name"].iloc[whole[:12]].tolist()}
+        REPORT.setdefault("notes", {})["districts that are a whole state"] = {"count": len(whole), "e.g.": world["name"].iloc[whole[:12]].tolist(), "districts without a state": int((state == "").sum())}
     except Exception as e:
         warn(f"district: not compared with the states ({type(e).__name__}: {e})")
+    world["rank"] = size_rank(world).astype(object)
     add_names(ind, "district")
     return pd.concat([ind, world], ignore_index=True)
 
@@ -466,6 +497,7 @@ def world_districts(args) -> gpd.GeoDataFrame:
                             "_minzoom": 5, "_rank": 1, "_part": "world"}, geometry=w.geometry.values, crs=4326)
     number = out["name"].str.fullmatch(r"\d+")   # Qatar's zones
     out.loc[number, "name"] = out["t"].where(out["t"] != "", "District")[number] + " " + out["name"][number]
+    out["name"] = out["name"].str.replace(r"(?i)\s*(?:\[[^\]]*\]|\((?:municipio|merkez[^)]*|part|municipal formation)\))\s*$", "", regex=True).str.replace(r"(?<=\w)\(", " (", regex=True)   # "Jung-gu [Central District]", "Graz(Stadt)"
     nor = (w.shapeGroup == "NOR").values   # "Vadsø nor": a code for the language
     out.loc[nor, "name"] = out.loc[nor, "name"].str.replace(r" (?:nor|sm[aejns]|fkv)(?: \d)?$", "", regex=True)
     cn = (w.shapeGroup == "CHN").values
@@ -1035,9 +1067,27 @@ def qid(v) -> int | str:
 
 
 def own_name(local, name) -> str:
-    """The name a place has in its own language, '' if it is the same as the name shown."""
-    local = tidy(local)
+    """The name a place has in its own language, '' if it says no more than the name shown: Cook County for Cook, Lagos for Lagos State.
+    Of a name in several languages the others are kept: "Alba / Scotland", "Bolzano - Bozen", "灣仔區 Wan Chai District"."""
+    words = lambda s: set(re.findall(r"[^\W_]+", "".join(ch for ch in unicodedata.normalize("NFKD", s.lower()) if not unicodedata.combining(ch))))
+    script = lambda w: next((unicodedata.name(ch, "?").split()[0] for ch in w if ch.isalpha()), None)
+    shown, names = words(str(name)), []
+    for part in re.split(r"\s+[-–/]\s+|/", re.sub(r"^Woj\.?\s+", "Województwo ", tidy(local))):
+        last = ""   # no name begun in this part
+        for w in part.split():   # a new name begins where the script changes
+            s = script(w)
+            if last != "" and (s is None or last is None or s == last):
+                names[-1] += " " + w
+            else:
+                names.append(w)
+            last = s or last or None
+    local = " / ".join(dict.fromkeys(n for n in names if words(n) and not (words(n) <= shown or shown <= words(n))))
     return local if 0 < len(local) <= 80 and norm(local) != norm(str(name)) else ""
+
+
+def size_rank(g) -> np.ndarray:
+    """The size of areas as a small number, 4 more for twice the land: the app tells New York, the city, from New York, the state."""
+    return (np.log2(np.maximum(shapely.area(g.geometry.values), 1e-12)) * 4 + 200).round().astype(int)
 
 
 def overture_areas(name: str, sql: str, tol: float) -> gpd.GeoDataFrame:
@@ -1350,23 +1400,18 @@ PARENT_KEYS = ["gp", "taluk", "district", "state", "country", "city"]
 
 def search_rows(lid: str, gdf: gpd.GeoDataFrame, part: str | None = None):
     small = lid == "village" or LAYERS[lid].get("geom") == "point"   # a point is enough to fly to, and keeps the index small
-    geo = gdf.geometry.representative_point().get_coordinates().round(4).values.tolist() if small else [main_box(g) for g in gdf.geometry.values]
+    geo = gdf.geometry.representative_point().get_coordinates().round(4).values.tolist() if small else [area_box(g) for g in gdf.geometry.values]
     cols = gdf.columns
     extra = {"pin": "office", "ac": "pc", "airport": "city"}
     keys = [k for k in PARENT_KEYS if (k != "gp" or lid != "village") and not (lid in extra and k == extra[lid])]
     for i, r in enumerate(gdf.drop(columns="geometry").to_dict("records")):
-        parents = [r[k] for k in keys if k in cols and r.get(k) and r[k] == r[k]]   # not NaN
+        parents = [r[k] for k in keys if k in cols and r.get(k) and r[k] == r[k] and not (r.get("_rank") == 1 and norm(r[k]) == norm(r["name"]))]   # not NaN; abroad (_rank 1) not its own name again
         if lid in extra and r.get(extra[lid]):
             parents.insert(0, r[extra[lid]])
         if r.get("t") == "Disputed area":   # reefs and border strips that no country holds: on the map, not in the search
             continue
         row = {"n": r["name"], "l": lid, "f": int(r["fid"]), "p": ", ".join(parents)}
-        if small:
-            row["c"] = geo[i]
-        else:
-            row["b"] = geo[i][0]
-            if geo[i][1]:
-                row["c"] = geo[i][1]
+        row |= {"c": geo[i]} if small else geo[i]
         if part:
             row["v"] = part
         if "_rank" in r:

@@ -575,6 +575,8 @@ def known_counties():
 
 # what Overture calls "localadmin", the level between a county and a town
 LOCALADMIN = {"FR": "Arrondissement", "US": "Township", "CN": "District", "ID": "District"}
+# and a county of which it doesn't say what it is called there
+COUNTY = {"CA": "county or city", "NC": "commune", "FR": "department", "IT": "province", "ES": "province"} | dict.fromkeys("US GB IE CN TW HU NO SE EE HR RO LT KE LR AU NZ IR JM PL AL".split(), "county")
 
 
 def beside_district(g, names, local):
@@ -635,14 +637,13 @@ def towns(tol: float):
         en = g["en"].fillna("").astype(str).map(build.tidy)
         name = en.where(en != "", g["name"].map(build.tidy))
         kind = g["kind"].fillna("").astype(str)
-        kind = kind.where(kind != "", g["size"].fillna("").astype(str).replace({"megacity": "city"}).where(g["subtype"] != "county", "county"))
+        kind = kind.where(kind != "", g["size"].fillna("").astype(str).replace({"megacity": "city"}).where(g["subtype"] != "county", COUNTY.get(cc, "county or district")))
         kind = kind.replace({"localadmin": LOCALADMIN.get(cc, "municipality or district"), "area": "local government area" if cc == "NG" else "area"})
         pop = pd.to_numeric(g["pop"], errors="coerce").fillna(0).clip(lower=0).astype("int64")
-        size = shapely.area(g.geometry.values)
         local = [build.own_name(a, b) for a, b in zip(g["name"], name)]
         out = gpd.GeoDataFrame({"fid": [build.hash_code(x) for x in g["id"]], "name": name, "local": local, "t": kind.str.replace("_", " ").str.capitalize(),
                                 "d": [int(v) if v else "" for v in beside_district(g, name.values, local)],
-                                "pop": pop.astype(object).where(pop > 0, ""), "wd": g["wd"].map(build.qid), "rank": (np.log2(np.maximum(size, 1e-12)) * 4 + 200).round().astype(int),
+                                "pop": pop.astype(object).where(pop > 0, ""), "wd": g["wd"].map(build.qid), "rank": build.size_rank(g) + g["subtype"].map({"localadmin": 1, "county": 2}).fillna(0).astype(int).values,   # Paris is a city first, then an arrondissement and a department of the same size
                                 "_state": g["region"].map(regions).fillna(""), "_country": (facts.get(cc) or {}).get("n", ""),
                                 "_i": np.select([pop >= 1_000_000, pop >= 100_000, pop >= 10_000], [0, 1, 2], 3)}, geometry=g.geometry.values, crs=4326)
         yield town_part(facts.get(cc, {})), cc, out[~out["fid"].duplicated() & (out["name"] != "")]
@@ -670,8 +671,8 @@ def build_towns():
                 with open(f, "ab") as a, open(tmp, "rb") as b:
                     shutil.copyfileobj(b, a)
             tmp.unlink()
-            for r, (b, c) in zip(g.drop(columns="geometry").to_dict("records"), map(build.main_box, g.geometry.values)):
-                row = {"n": r["name"], "l": "town", "f": int(r["fid"]), "b": b, **({"c": c} if c else {}), "p": ", ".join(x for x in (r["_state"], r["_country"]) if x and x != r["name"]), "v": part, "i": int(r["_i"])}
+            for r, where in zip(g.drop(columns="geometry").to_dict("records"), map(build.area_box, g.geometry.values)):
+                row = {"n": r["name"], "l": "town", "f": int(r["fid"]), **where, "p": ", ".join(x for x in (r["_state"], r["_country"]) if x and x != r["name"]), "v": part, "i": int(r["_i"])}
                 rows.append(row)
                 if r["local"]:
                     rows.append({**row, "n": r["local"], "d": r["name"]})
@@ -738,8 +739,8 @@ def make(only=None):
             continue
         new.replace(OUT / f"{key}.pmtiles")
         files[key], counts[key] = build.mb(OUT / f"{key}.pmtiles"), len(g)
-        for r, (b, c) in zip(g.drop(columns="geometry").to_dict("records"), map(build.main_box, g.geometry.values)):
-            row = {"n": r["name"], "l": lid, "f": int(r["fid"]), "b": b, **({"c": c} if c else {}), "p": ", ".join(x for x in (r.get("city"), r.get("state"), r["country"]) if isinstance(x, str) and x), "v": part}
+        for r, where in zip(g.drop(columns="geometry").to_dict("records"), map(build.area_box, g.geometry.values)):
+            row = {"n": r["name"], "l": lid, "f": int(r["fid"]), **where, "p": ", ".join(x for x in (r.get("city"), r.get("state"), r["country"]) if isinstance(x, str) and x), "v": part}
             if key == "ac--us":
                 continue   # "State House District 12" is in 40 states: found by tapping, not by name
             rows.append(row)

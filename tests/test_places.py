@@ -1,6 +1,7 @@
 """Browser test of search, places, nearby, live location, countries, roads and the road check (setup: tests/test_app.py,
 then `python pipeline/spots.py build` with the samples of tests/make_places_sample.py).  run: python tests/test_places.py"""
-import asyncio, subprocess, sys, time
+import asyncio, json, re, subprocess, sys, time
+from urllib.parse import parse_qs, urlparse
 from playwright.async_api import async_playwright
 import test_app as A
 from test_app import ROOT, OUT, check, pixels, routes
@@ -34,7 +35,42 @@ async def main():
                 r = await find(q)
                 check(r[0].startswith(want) or want.lower() in r[0].lower(), f"search {q}: first is {r[0]!r}")
             r = await find("serbia")
-            check(len(r) <= 12, f"Serbia isn't buried under sound-alikes: {len(r)} rows")
+            check(len(r) <= 13, f"Serbia isn't buried under sound-alikes: {len(r)} rows")
+            # streets and addresses: asked only when the person wants it, one service after the other
+            asked, state, when = [], {"photon": 200, "slow": 0}, []
+            async def address(r):
+                u = urlparse(r.request.url); q = {k: v[0] for k, v in parse_qs(u.query).items()}; asked.append((u.netloc, q)); when.append(time.monotonic())
+                photon = lambda props, lng, lat: {"type": "Feature", "properties": props, "geometry": {"type": "Point", "coordinates": [lng, lat]}}
+                body = {"features": [photon({"osm_key": "building", "osm_value": "yes", "housenumber": "221b", "street": "Baker Street", "city": "London", "state": "England", "country": "United Kingdom", "countrycode": "GB"}, -0.1586, 51.5238),
+                                     photon({"osm_key": "highway", "osm_value": "secondary", "name": "Baker <b>Street</b>", "city": "London", "state": "England", "country": "United Kingdom", "countrycode": "GB"}, -0.157, 51.522),
+                                     photon({"osm_key": "highway", "osm_value": "secondary", "name": "Baker <b>Street</b>", "city": "London", "state": "England", "country": "United Kingdom", "countrycode": "GB"}, -0.156, 51.520),
+                                     photon({"osm_key": "building", "osm_value": "yes", "housenumber": "5", "street": "Hauptstraße", "city": "Köln", "country": "Germany", "countrycode": "DE"}, 6.95, 50.93),
+                                     photon({"osm_key": "highway", "osm_value": "primary", "name": "Skardu Road", "city": "Skardu", "state": "Gilgit-Baltistan", "country": "Pakistan", "countrycode": "PK"}, 75.55, 35.30)]} if u.netloc.startswith("photon") else \
+                    [{"lat": "51.5033", "lon": "-0.1276", "name": "", "category": "place", "type": "house", "display_name": "10, Downing Street, London", "address": {"house_number": "10", "road": "Downing Street", "city": "London", "state": "England", "country": "United Kingdom", "country_code": "gb"}}]
+                code = state["photon"] if u.netloc.startswith("photon") else 200
+                await asyncio.sleep(state["slow"])
+                await r.fulfill(status=code, headers={"access-control-allow-origin": "*", "content-type": "application/json"}, body=json.dumps(body))
+            await pg.route(re.compile(r"https://(photon\.komoot\.io|nominatim\.openstreetmap\.org)/"), address)
+            r = await find("221b baker street"); check(not asked and "No matches" in r[0] and r[-1].startswith("Search streets and addresses"), f"no address service is asked while typing: {asked} {r}")
+            r = await find("kolar"); check(r[-1].startswith("Search streets and addresses") and not asked, "the row for addresses comes after the places")
+            await find("221b baker street"); await pg.click("#results li.more"); await pg.wait_for_selector("#results .tag", timeout=10000); r = [x.replace("\n", " ") for x in await pg.locator("#results li").all_inner_texts()]; await pg.screenshot(path=OUT / "address.png")
+            check(len(asked) == 1 and asked[0][1]["q"] == "221b baker street" and r[0] == "221b Baker StreetAddress London, England, United Kingdom" and r[1] == "Baker <b>Street</b>Street London, England, United Kingdom" and r[2].startswith("Hauptstraße 5Address"), f"addresses as they are written there, each street once: {asked} {r}")
+            check(r[3] == "Skardu RoadStreet Skardu, India" and "OpenStreetMap" in r[4], f"inside India's outline a street is in India: {r[3:]}")
+            await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#sheet .rows .row", timeout=20000); t = await text(); check(t.startswith("221b Baker Street") and "Address" in t and "United Kingdom" in t, f"an address opens with the borders around it: {t[:200]!r}")
+            await pg.evaluate("document.querySelector('#sheetClose').click()"); state["photon"] = 503
+            await pg.fill("#q", "10 downing street"); await pg.wait_for_timeout(900); await pg.press("#q", "Enter"); await pg.wait_for_selector("#results .tag", timeout=15000); r = [x.replace("\n", " ") for x in await pg.locator("#results li").all_inner_texts()]
+            check([a[0] for a in asked[1:]] == ["photon.komoot.io", "nominatim.openstreetmap.org"] and r[0] == "10 Downing StreetAddress London, England, United Kingdom", f"Enter asks when there is no place of that name, and the second service steps in: {asked[1:]} {r}")
+            await pg.click("#clearQ"); state["photon"], n = 200, len(asked)
+            await pg.fill("#q", "10 downing street sw1"); await pg.wait_for_timeout(900)
+            for _ in range(3): await pg.press("#q", "Enter")
+            await pg.wait_for_selector("#results .tag", timeout=15000); await pg.fill("#q", "12 downing street sw1"); await pg.wait_for_timeout(600); await pg.press("#q", "Enter"); await pg.wait_for_selector("#results .tag", timeout=15000)
+            check([a[1]["q"][:2] for a in asked[n:]] == ["10", "12"], f"the same question is asked once: {asked[n:]}")
+            check(min(b - a for a, b in zip(when, when[1:])) > 1, f"requests are a second apart: {[round(b - a, 1) for a, b in zip(when, when[1:])]}")
+            await pg.press("#q", "ArrowDown"); check("OpenStreetMap" in await pg.locator("#results li").last.inner_text(), "the source stays below the list")
+            state["slow"] = 2; await pg.fill("#q", "14 downing street sw1"); await pg.wait_for_timeout(600); await pg.click("#results li.more"); await pg.wait_for_timeout(300); await pg.press("#q", "ArrowDown"); check("Searching streets" in await pg.inner_text("#results"), "the old list does not come back while it searches")
+            await pg.mouse.click(200, 400); await pg.wait_for_timeout(3600); check(await pg.locator("#results").is_hidden() and asked[-1][1]["q"].startswith("14"), "whoever goes on with the map is left alone when the answer comes")
+            await pg.evaluate("document.querySelector('#sheetClose').click()"); await pg.fill("#q", "16 downing street sw1"); await pg.wait_for_timeout(600); await pg.click("#results li.more"); await pg.wait_for_timeout(300); await pg.press("#q", "Escape"); await pg.wait_for_timeout(3600)
+            check(await pg.locator("#results").is_hidden() and asked[-1][1]["q"].startswith("16"), "Escape stops waiting for an address"); state["slow"] = 0   # Escape also empties the box
             await find("sabarimala"); await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#planBox .tips", timeout=20000)
             await pg.wait_for_timeout(2500); t = await text()
             check(t.startswith("Sabarimala") and "Temple" in t and "Virtual-Q" in t and "How to get there" in t, f"Sabarimala's card: {t[:260]!r}")
@@ -123,6 +159,11 @@ async def main():
             await pg.unroute("**/t/14/**", down); await pg.click("[data-act=dir-check]"); await pg.wait_for_function("document.querySelector('#riskBox')?.textContent.includes('Unfinished bridge')", timeout=20000); check(True, "and can be tried again")
             await pg.click("#dClose"); await pg.click("#dirBtn"); await pg.fill("#dTo", "sabarimala"); await pg.wait_for_selector("#dList .tag"); await pg.press("#dTo", "Enter"); await pg.wait_for_function("location.hash.includes('to=')")
             check("to=9.43" in await pg.evaluate("location.hash"), "directions to Sabarimala")
+            n = len(asked); await pg.fill("#dTo", "221b baker street"); await pg.wait_for_selector("#dList li.more", timeout=10000); check(len(asked) == n, "directions don't ask while typing either")
+            await pg.click("#dList li.more"); await pg.wait_for_selector("#dList .tag", timeout=10000); await pg.screenshot(path=OUT / "address_to.png"); await pg.click("#dList li[data-i='0']"); await pg.wait_for_function("location.hash.includes('to=51.52')", timeout=10000)
+            check((await pg.input_value("#dTo")).startswith("221b Baker Street"), f"directions to an address: {await pg.input_value('#dTo')!r}")
+            state["slow"] = 2; await pg.click("#dTo"); await pg.fill("#dTo", "18 downing street"); await pg.click("#dList li.more"); await pg.wait_for_timeout(300); await pg.click("#dSwap"); await pg.wait_for_timeout(3600)
+            check(await pg.locator("#dList").is_hidden() and asked[-1][1]["q"].startswith("18"), "after a swap an older address list doesn't come back"); state["slow"] = 0
             check(not errors, f"no page errors {errors[:3]}")
             await b.close()
     finally:

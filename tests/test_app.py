@@ -339,7 +339,7 @@ async def main():
             check("City ward" in t and "Land records (Bhu-lekh)" in t, f"Delhi: ward and land records: {t[:260]!r}")
             t = await sheet_at(pg, "40.75000,-73.99000")
             check("County | New York" in t and "ISO code US-NY" in t and re.search(r"ZIP code area \| 100\d\d", t) is not None and "Nearest postal code" not in t, f"Manhattan: county and ZIP area: {t[:300]!r}")
-            check(await pg.locator('[data-dl^="district:"]').count() == 0, "no KML button for districts without export files")
+            check(await pg.locator('[data-dl^="district--world:"]').count() == 1, "a KML button for a county, which has no file of its own")
             # directions: From and To, travel modes, alternatives, steps, dragging, link
             await pg.goto(f"http://localhost:{PORT}/?r=dir#map=9/13.0/77.9"); await pg.wait_for_timeout(3000)
             chip = await pg.inner_text("#hint")
@@ -600,7 +600,7 @@ async def main():
             await pg.screenshot(path=OUT / "history.png")
             check(pixels(OUT / "history.png", (124, 58, 237), 60) > 100, "the map draws the borders of that year")
             await pg.fill("#yearIn", "1980"); await pg.press("#yearIn", "Enter")
-            await pg.wait_for_function("document.querySelector('#histBox')?.textContent.includes('Karnataka')", timeout=20000)
+            await pg.wait_for_function("/In 1980[^]*Karnataka/.test(document.querySelector('#histBox')?.textContent) && location.hash.includes('y=1980')", timeout=20000)
             t = await pg.inner_text("#histBox")
             check("In 1980" in t and "Karnataka" in t and "Mysore State" not in t and "y=1980" in await pg.evaluate("location.hash"),
                   f"another year updates the sheet and the link: {t[:100]!r}")

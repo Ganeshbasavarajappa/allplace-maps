@@ -6,7 +6,7 @@
 // reads, OpenStreetMap tiles of any version, elevation tiles, and copies of the style, fonts, icons and data files.
 // Those are answered from the area caches first; everything else goes to the network as before.
 const SHELL_CACHE = 'bm-shell-v6';
-const SHELL = ['./', 'index.html', 'app.js', 'mvt.js', 'geocodes.js', 'guides.js', 'about.js', 'countries.json', 'style.css', 'layers.json', 'manifest.json', 'icons/icon.svg'];
+const SHELL = ['./', 'index.html', 'app.js', 'mvt.js', 'geocodes.js', 'outline.js', 'guides.js', 'about.js', 'countries.json', 'style.css', 'layers.json', 'manifest.json', 'icons/icon.svg'];
 const LIB_CACHE = 'bm-lib-v1';   // versioned map libraries from unpkg (their URLs never change): kept for offline use
 const OPTIONAL = ['emergency.json'];
 const AREA = 'bm-area-';

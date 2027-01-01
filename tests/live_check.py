@@ -88,6 +88,49 @@ async def cards(b, site, out, notes):
     await ctx.close()
 
 
+async def extras(b, site, out, notes):
+    """What is asked for only on a press or further down the card: climate, photos, what an area is divided into, downloads, addresses."""
+    ctx = await b.new_context(viewport={"width": 400, "height": 860}, has_touch=True, is_mobile=True, device_scale_factor=1, accept_downloads=True)
+    pg = await ctx.new_page(); errors, bad = [], []; pg.on("pageerror", lambda e: errors.append(((e.stack or "") or str(e))[:400])); pg.on("requestfailed", lambda r: bad.append(f"{r.failure} {r.url[:160]}") if "ABORTED" not in str(r.failure) else None)
+    flat = lambda sel, n=900: pg.evaluate("([s, n]) => (document.querySelector(s)?.innerText || '(nothing)').replace(/\\s*\\n\\s*/g, ' | ').slice(0, n)", [sel, n])
+
+    async def step(name, do):
+        try: notes.append(f"\n{name}: {await do()}")
+        except Exception as e: notes.append(f"\n{name}: FAILED {type(e).__name__}: {str(e)[:300]}")
+        if errors: notes.append(f"page errors: {errors[:3]}")
+        if bad: notes.append(f"failed requests: {sorted(set(bad))[:5]}")
+        errors.clear(); bad.clear(); print(notes[-1]); (out / "report.txt").write_text("\n".join(notes) + "\n")
+
+    async def place(name, at):
+        await pg.goto(f"{site}?live={int(time.time())}#map=12/{at.replace(',', '/')}&at={at}", timeout=60000); await pg.wait_for_selector("#climBox [data-act=climate]", timeout=60000); await pg.evaluate("document.querySelector('#grip').click()")
+        await pg.click("[data-act=climate]"); await pg.wait_for_selector("#climBox .clim, #climBox .note", timeout=40000); await pg.evaluate("document.querySelector('#climBox').scrollIntoView()"); await pg.wait_for_timeout(500); await pg.screenshot(path=out / f"climate-{name}.jpg", type="jpeg", quality=80)
+        climate = await flat("#climBox"); await pg.evaluate("document.querySelector('#aboutBox').scrollIntoView()"); await pg.wait_for_timeout(5000); await pg.evaluate("document.querySelector('#shotBox').scrollIntoView()")
+        try: await pg.wait_for_selector("#shotBox li", timeout=25000)
+        except Exception: pass
+        await pg.wait_for_timeout(3000); await pg.evaluate("document.querySelector('#shotBox').scrollIntoView()"); await pg.screenshot(path=out / f"photos-{name}.jpg", type="jpeg", quality=80)
+        return f"{climate[climate.find('Hottest') if 'Hottest' in climate else -400:]}\nphotos: {await flat('#shotBox')}\nlinks: {await pg.evaluate('[...document.querySelectorAll("#aboutBox .read a")].map(a => a.href).join(" ")')}"
+
+    async def divided(q):
+        await pg.goto(f"{site}?live={int(time.time())}#map=4/25/40", timeout=60000); await pg.wait_for_timeout(5000); await pg.fill("#q", q); await pg.wait_for_selector("#results li[data-i='0']", timeout=20000); await pg.wait_for_timeout(2000)
+        await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#inBox button", timeout=30000); return await flat("#inBox", 500)
+
+    async def save(q):
+        await divided(q); t0 = time.time()
+        async with pg.expect_download(timeout=120000) as d: await pg.click("[data-dl$=':geojson']")
+        f = json.loads(Path(await (await d.value).path()).read_text(encoding="utf-8"))["features"][0]; parts = f["geometry"]["coordinates"]; xs, ys = [c[0] for p in parts for c in p[0]], [c[1] for p in parts for c in p[0]]
+        return f"{len(parts)} parts, {sum(len(r) for p in parts for r in p)} points, {min(xs)} {min(ys)} to {max(xs)} {max(ys)}, {time.time() - t0:.0f} s; {f['properties']}"
+
+    async def address(q):
+        await pg.goto(f"{site}?live={int(time.time())}#map=4/25/40", timeout=60000); await pg.wait_for_timeout(5000); await pg.fill("#q", q); await pg.wait_for_selector("#results li.more", timeout=20000); await pg.click("#results li.more")
+        await pg.wait_for_function("!/Searching streets/.test(document.querySelector('#results').textContent)", timeout=40000); await pg.screenshot(path=out / "addresses.jpg", type="jpeg", quality=80); return await flat("#results")
+
+    for name, at in (("kyoto", "35.0116,135.7681"), ("agra", "27.1751,78.0421"), ("nairobi", "-1.2864,36.8172"), ("ooty", "11.4102,76.695"), ("a-village-in-france", "43.9119,5.2")): await step(f"climate and photos {name}", lambda: place(name, at))
+    for q in ("california", "france", "kolar", "japan", "karnataka", "nigeria"): await step(f"divided {q}", lambda: divided(q))
+    for q in ("france", "california", "indonesia"): await step(f"download {q}", lambda: save(q))
+    for q in ("221b baker street london", "mg road bengaluru"): await step(f"address {q}", lambda: address(q))
+    await ctx.close()
+
+
 async def links(b, site, notes):
     """Do the official pages that the app links to (and those waiting in config/links.json) still answer, and under which title?"""
     js = (ROOT / "web/app.js").read_text(encoding="utf-8"); land = js[js.index("const LAND = {"):js.index("function landRecords")]
@@ -119,6 +162,7 @@ async def main(site, out):
     async with async_playwright() as p:
         b = await p.chromium.launch(args=["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
         await cards(b, site, out, notes)
+        await extras(b, site, out, notes)
         try: await links(b, site, notes)
         except Exception as e: notes.append(f"links: FAILED {type(e).__name__}: {e}")
         for name, at, views, roads in PLACES:
