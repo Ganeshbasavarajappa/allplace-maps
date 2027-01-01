@@ -89,10 +89,10 @@ async def cards(b, site, out, notes):
 
 
 async def links(b, notes):
-    """Do the official pages that the app links to (and those waiting in config/registers.json) still answer, and under which title?"""
+    """Do the official pages that the app links to (and those waiting in config/links.json) still answer, and under which title?"""
     js = (ROOT / "web/app.js").read_text(encoding="utf-8"); land = js[js.index("const LAND = {"):js.index("function landRecords")]
     eu = re.search(r"const EU = new Set\('([A-Z ]+)'", js)[1].split()
-    want = [x["u"] for x in json.loads((ROOT / "config/registers.json").read_text(encoding="utf-8"))] + [f"https://{u}" for u in re.findall(r"\['[^']+', '([a-z0-9./-]+)'\]", land)] \
+    want = [x["u"] for part in json.loads((ROOT / "config/links.json").read_text(encoding="utf-8")).values() for x in part] + [f"https://{u}" for u in re.findall(r"\['[^']+', '([a-z0-9./-]+)'\]", land)] \
         + [f"https://e-justice.europa.eu/topics/registers-business-insolvency-land/land-registers-eu-countries/{'el' if c == 'GR' else c.lower()}_en" for c in eu] + re.findall(r"https://[^'\"`\s)]+", (ROOT / "web/guides.js").read_text(encoding="utf-8"))
     ctx = await b.new_context(); gate = asyncio.Semaphore(8)
 

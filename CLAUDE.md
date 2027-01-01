@@ -13,7 +13,7 @@ A Google-Maps-like web app (installable PWA) for India and the world. Administra
 ## Layout
 ```
 config/layers.json        levels + overlays: id, label, colours, zoom ranges, export/search flags, attribution, parts
-config/registers.json     official land registers by country, to be linked from the card; tests/live_check.py tests every official link after a deploy
+config/links.json         official pages to be linked from the cards (land registers, permits abroad) once tests/live_check.py has shown that they answer; it tests every official link after each deploy
 pipeline/build.py         downloads sources and builds web/tiles/*.pmtiles, web/search/*.json, web/shapes/**, web/build.json
 pipeline/serve.py         local server with HTTP Range support (needed for PMTiles)
 pipeline/fetch_fonts.sh   downloads the label font (Noto Sans Regular glyphs, OFL) into web/fonts
