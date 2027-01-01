@@ -74,7 +74,10 @@
 - [x] Public holidays of the next months and the exchange rate with your own money, renewed at every deploy
 - [x] The weather of the next six days; strong winds; waves, wind and water temperature at sea
 - [x] An article and the official website on every country's card
-- [x] South Africa's wards of 2026, postcode areas of the Netherlands and Australia, Australia's state electoral divisions
+- [x] South Africa's wards of 2026, postcode areas of the Netherlands and Australia, Australia's state electoral divisions, American school districts, British police force areas
+- [x] States and provinces of today with detailed borders in every country, each called what it is called there ("Regency or city", "Local authority")
+- [x] Earthquakes near a place, strong sun, visa rules and travel advice, population estimates of 2025
+- [x] One row for one area, the larger region (Greater London, England), and the right country on coasts and atolls that the coarse outlines miss
 
 ## Next (each is a GitHub issue)
 0. **Streets, shops and addresses in From / To**: needs a geocoder whose terms allow it (Photon and Nominatim could not be tested yet)

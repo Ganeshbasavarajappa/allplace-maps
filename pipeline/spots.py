@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -33,7 +34,7 @@ GROUP = {"city": "city", "region": "city", **dict.fromkeys(("falls", "dam", "lak
 # subclasses). A place of several classes gets the first kind that fits.
 LANDMARKS = [
     ("falls", 3, "Q34038"), ("volcano", 6, "Q8072"), ("canyon", 6, "Q150784"), ("cave", 4, "Q35509"), ("beach", 4, "Q40080"), ("spring", 5, "Q177380"), ("glacier", 8, "Q35666"), ("pass", 8, "Q133056"),
-    ("temple", 4, "Q842402 Q5393308 Q845945 Q199451 Q180987 Q44539"), ("worship", 8, "Q2977 Q163687 Q160742 Q44613 Q32815 Q34627 Q16970"),   # Hindu, Buddhist, Shinto, pagoda, stupa | cathedral … mosque, synagogue, church
+    ("temple", 4, "Q842402 Q5393308 Q845945 Q199451 Q180987"), ("worship", 8, "Q2977 Q163687 Q160742 Q44613 Q32815 Q34627 Q16970 Q44539"),   # Hindu, Buddhist, Shinto, pagoda, stupa | cathedral … mosque, synagogue, church, any other temple
     ("museum", 6, "Q33506 Q1007870"), ("fort", 5, "Q23413 Q1785071 Q57831 Q57821"), ("palace", 5, "Q16560 Q751876"), ("ruins", 6, "Q839954 Q109607"),
     ("bridge", 6, "Q12280"), ("monument", 6, "Q12516 Q162875 Q143912 Q179700 Q4989906 Q5003624 Q483453 Q82117"), ("tower", 6, "Q12518 Q11303 Q39715"),
     ("theatre", 6, "Q153562 Q1060829 Q24354 Q7075"), ("stadium", 8, "Q483110 Q641226"), ("zoo", 5, "Q43501 Q2281788"), ("garden", 5, "Q167346"), ("fun", 5, "Q194195 Q2416723"),
@@ -67,16 +68,29 @@ MUST = [{"name": "Sabarimala", "alt": "Shabarimala;Sabarimalai;Sabarimala Ayyapp
 INDIA_BOX = (67.5, 6.0, 98.0, 37.6)
 
 
+_refused = False   # the service gave no answer to one question after all tries: the next ones get a single try
+
+
 def sparql(name: str, query: str, pd, build):
     """Rows from Wikidata, by way of QLever: its public copy answers in a second what Wikidata's own service gives up on."""
+    global _refused
     f = build.RAW / f"wikidata_{name}.csv"
     if not f.exists():
         build.RAW.mkdir(parents=True, exist_ok=True)
-        tmp = f.with_suffix(".part")
+        tmp, code = f.with_suffix(".part"), ""
         text = ("PREFIX wd: <http://www.wikidata.org/entity/> PREFIX wdt: <http://www.wikidata.org/prop/direct/> PREFIX wikibase: <http://wikiba.se/ontology#> "
                 "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> PREFIX skos: <http://www.w3.org/2004/02/skos/core#> " + query)
-        subprocess.run(["curl", "-fsSL", "--compressed", "--retry", "4", "--retry-all-errors", "--retry-delay", "20", "--max-time", "300", "-A", "everyplace-maps data build (github.com/Ganeshbasavarajappa)",
-                        "-H", "Accept: text/csv", "--data-urlencode", f"query={text}", "-o", str(tmp), "https://qlever.dev/api/wikidata"], check=True)
+        for wait in (20,) if _refused else (20, 90, 240, 480, 900):   # it refuses (429) after about eight questions in a row: a pause before each, a longer one after a refusal
+            time.sleep(wait)
+            r = subprocess.run(["curl", "-sSL", "--compressed", "--max-time", "300", "-A", "everyplace-maps data build (github.com/Ganeshbasavarajappa)", "-w", "%{http_code}",
+                                "-H", "Accept: text/csv", "--data-urlencode", f"query={text}", "-o", str(tmp), "https://qlever.dev/api/wikidata"], stdout=subprocess.PIPE, text=True)
+            code = r.stdout if r.returncode == 0 else f"{r.stdout}, curl error {r.returncode}"   # a transfer that was cut off still says 200
+            if code == "200":
+                break
+            print(f"  Wikidata {name}: answer {code}", flush=True)
+        else:
+            _refused = True
+            raise RuntimeError(f"Wikidata {name}: answer {code}")
         if not tmp.read_bytes()[:200].lstrip(b"\xef\xbb\xbf").startswith(b"item"):
             raise RuntimeError(f"Wikidata {name}: {tmp.read_bytes()[:200]!r}")
         tmp.replace(f)
@@ -88,15 +102,17 @@ def sparql(name: str, query: str, pd, build):
 def landmarks(pd, build):
     """Landmarks worldwide, by how many languages have a Wikipedia article about them (n), with their Wikidata numbers (q)."""
     parts = []
-    for kind, least, classes in LANDMARKS:
-        d = sparql(kind, f"""SELECT DISTINCT ?item ?name ?at ?links WHERE {{ VALUES ?class {{ {' '.join('wd:' + c for c in classes.split())} }}
-            ?item wdt:P31/wdt:P279* ?class . ?item wikibase:sitelinks ?links . ?item wdt:P625 ?at . ?item rdfs:label ?name . FILTER (LANG(?name) = "en") FILTER (?links >= {least})
+    for i in range(0, len(LANDMARKS), 8):   # several kinds in one question
+        classes = " ".join(f'(wd:{c} {least} "{at}-{kind}")' for at, (kind, least, cs) in enumerate(LANDMARKS) if i <= at < i + 8 for c in cs.split())
+        d = sparql(f"marks{i // 8}", f"""SELECT DISTINCT ?item ?kind ?name ?at ?links WHERE {{ VALUES (?class ?least ?kind) {{ {classes} }}
+            ?item wdt:P31/wdt:P279* ?class . ?item wikibase:sitelinks ?links . FILTER (?links >= ?least) ?item wdt:P625 ?at . ?item rdfs:label ?name . FILTER (LANG(?name) = "en")
             MINUS {{ ?item wdt:P576 ?gone }} }}""", pd, build)
         at = d["at"].str.extract(r"(?i)^\s*POINT\s*\(\s*(-?[\d.]+(?:e-?\d+)?)\s+(-?[\d.]+(?:e-?\d+)?)\s*\)")   # mountains on Mars come with their planet in front
-        d["lon"], d["lat"], d["n"], d["k"] = pd.to_numeric(at[0]), pd.to_numeric(at[1]), pd.to_numeric(d["links"]), kind
+        d["lon"], d["lat"], d["n"] = pd.to_numeric(at[0]), pd.to_numeric(at[1]), pd.to_numeric(d["links"])
+        d["turn"], d["k"] = d["kind"].str.extract(r"^(\d+)")[0].astype(int), d["kind"].str.replace(r"^\d+-", "", regex=True)
         parts.append(d[d["lon"].notna() & d["lat"].notna()])
-        print(f"  {kind}: {len(parts[-1])}", flush=True)
-    w = pd.concat(parts, ignore_index=True).drop_duplicates("q")[["q", "name", "lat", "lon", "n", "k"]]
+        print("  landmarks:", parts[-1]["k"].value_counts().to_dict(), flush=True)
+    w = pd.concat(parts, ignore_index=True).sort_values("turn", kind="stable").drop_duplicates("q")[["q", "name", "lat", "lon", "n", "k"]]
     w["alt"], w["h"] = "", False
     try:
         every = " ".join("wd:" + c for _, _, cs in LANDMARKS for c in cs.split())
@@ -262,7 +278,7 @@ def other_names(name, alt, build, limit, india):
     groups = defaultdict(list)
     for a in dict.fromkeys(x.strip() for x in str(alt).split(";")):
         n = build.norm(a)
-        if len(n) < 3 or main.startswith(n) or n.startswith(main) or len(a) > 50 or "://" in a or (a.isupper() and len(a) <= 4):
+        if len(n) < 3 or main.startswith(n) or n.startswith(main) or len(a) > 50 or "://" in a or (a.isupper() and len(a) <= 4) or (a.isascii() and a == a.lower()):   # lower case: Chinese syllables ("bei ru a ze lu")
             continue
         groups[build.shard_key(a)].append(a)
     if not india:
@@ -322,10 +338,12 @@ def whereabouts(g, build):
     if len(shore):
         d = nearest(shore, build.BUILT["district"][["name", "state", "geometry"]])
         g.loc[d.index, "district"], g.loc[d.index, "state"] = d["name"], d["state"]
-    a1 = build.clean(gpd.read_file(build.fetch("ne_admin1.geojson")))
-    a1 = a1[a1["adm0_a3"] != "IND"]   # named as in build.build_state()
-    a1 = a1.assign(name=a1["name_en"].where(a1["name_en"].notna() & (a1["name_en"] != ""), a1["name"]).map(build.tidy))[["name", "geometry"]]
-    r = nearest(~g["country"].isin(["", "India"]), a1)
+    try:   # the states of the map: the lists of famous places go by their names
+        a1 = build.world_states()
+    except Exception as e:
+        print(f"::warning::states from Natural Earth: {type(e).__name__}: {e}")
+        a1 = build.ne_states(build.BUILT["country"])
+    r = nearest(~g["country"].isin(["", "India"]), a1[["name", "geometry"]])
     g["region"] = ""
     g.loc[r.index, "region"] = r["name"]
     g.loc[g["q"] == 9202, "region"] = "New York"   # the Statue of Liberty stands nearer to New Jersey
@@ -385,10 +403,6 @@ def make():
 
     OUT.mkdir(parents=True, exist_ok=True)
     sets, partial = [geonames(pd, build)], False
-    try:
-        (OUT / "power.json").write_text(json.dumps(power(pd, build), separators=(",", ":")))
-    except Exception as e:   # the country cards do without, or keep the older ones
-        print(f"::warning::plug types and voltages left out: {type(e).__name__}: {e}")
     print("GeoNames:", sets[0]["k"].value_counts().to_dict())
     marks = None
     try:
@@ -398,6 +412,10 @@ def make():
         if (OUT / "info.json").exists():
             sys.exit("keeping the older places, which may have them")
         partial = True
+    try:
+        (OUT / "power.json").write_text(json.dumps(power(pd, build), separators=(",", ":")))
+    except Exception as e:   # the country cards do without, or keep the older ones
+        print(f"::warning::plug types and voltages left out: {type(e).__name__}: {e}")
     try:
         b = overture_base(pd, build)
         (OUT / "rel.json").write_text(json.dumps({"rel": build.REPORT["notes"]["overture release"]}))

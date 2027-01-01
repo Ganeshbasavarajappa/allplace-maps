@@ -46,7 +46,7 @@
 ## Coverage (first release)
 | Layer | Coverage | Source |
 |---|---|---|
-| Country, state | World (Natural Earth); India from the Survey of India | DataMeet / ramSeraph, Natural Earth |
+| Country, state | World; India from the Survey of India | DataMeet / ramSeraph; Natural Earth; OpenStreetMap and geoBoundaries via Overture Maps |
 | Sea borders | World oceans | Marine Regions Maritime Boundaries v12 (CC BY 4.0) |
 | Roads, railways, water | World | OpenStreetMap via OpenFreeMap |
 | Terrain and heights | World (30 m) | Mapterhorn (Copernicus GLO-30 DEM); sea depth from ETOPO1 |
@@ -60,7 +60,8 @@
 | Village | ~585,000 villages, all states except HP, J&K, Sikkim and the North-East hill states (missing in the source) | LGD / Bharat Maps via DataMeet |
 | Assembly / Lok Sabha constituency | All of India (some states pre-delimitation) | LGD / ECI via DataMeet |
 | PIN code areas | Most of India | India Post via data.gov.in |
-| Police station limits | Karnataka, Tamil Nadu, Telangana, Andhra Pradesh, Bihar, Delhi, Rajasthan | State GIS portals via DataMeet |
+| Police station limits | Karnataka, Tamil Nadu, Telangana, Andhra Pradesh, Bihar, Delhi, Rajasthan; police force areas of the United Kingdom | State GIS portals via DataMeet; Office for National Statistics |
+| School districts | USA | US Census Bureau |
 | City wards | Bengaluru (BBMP, 243 wards) | K-GIS via DataMeet |
 
 Details and licences: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md). Borders are indicative and must not be used for legal purposes.

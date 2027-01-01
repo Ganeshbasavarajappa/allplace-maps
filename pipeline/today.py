@@ -2,13 +2,16 @@
 """What changes by the day, made at every deploy (at least every five days) for the country cards:
   web/rates.json     {"date": "2027-01-01", "usd": {"INR": 93.668, ...}}   units for one US dollar, from fawazahmed0/exchange-api (CC0)
   web/holidays.json  {"IN": [["2027-01-26", "Republic Day"], ...], ...}    the next 13 months, from the Python package `holidays` (MIT)
+  web/advice.json    {"JP": ["japan", "2026-12-12"], ...}                  the British government's travel advice: page and last change, from GOV.UK (OGL v3.0)
 
 usage: pip install holidays && python pipeline/today.py web
 A part whose source fails is left out with a warning: the card then does without that row."""
 import json
 import os
+import re
 import sys
 import time
+import unicodedata
 import urllib.request
 from datetime import date, timedelta
 from pathlib import Path
@@ -64,7 +67,27 @@ def public_holidays():
     print(f"public holidays until {last}: {len(out)} countries, {sum(map(len, out.values()))} days (package {holidays.__version__})")
 
 
-for part in (rates, public_holidays):
+def advice():
+    """Which of GOV.UK's travel advice pages is about which country, and when it last changed."""
+    with urllib.request.urlopen(urllib.request.Request(os.environ.get("ADVICE_URL", "https://www.gov.uk/api/content/foreign-travel-advice"), headers={"User-Agent": "everyplace-maps"}), timeout=90) as r:
+        pages = json.load(r)["links"]["children"]
+    plain = lambda s: "".join(ch for ch in unicodedata.normalize("NFKD", re.sub(r"\s*\([^)]*\)", "", s.lower()).replace("&", "and").replace("saint", "st")) if ch.isalnum())   # "Hong Kong (SAR of China)"
+    by, other, out, lost = {plain(n): c["c"] for c in COUNTRIES for n in (*c["alt"], c["o"], c["n"])}, {"stmartinandstbarthelemy": ("MF", "BL"), "bonairesteustatiussaba": ("BQ",), "theoccupiedpalestinianterritories": ("PS",), "sthelenaascensionandtristandacunha": ("SH",),
+             "southgeorgiaandthesouthsandwichislands": ("GS",), "frenchguiana": ("GF",), "reunion": ("RE",), "democraticrepublicofthecongo": ("CD",), "congo": ("CG",), "thegambia": ("GM",), "thebahamas": ("BS",), "myanmarburma": ("MM",), "timorleste": ("TL",), "koreadpr": ("KP",), "naoero": ("NR",), "stmaarten": ("SX",), "pitcairnisland": ("PN",), "cookislandstokelauandniue": ("CK", "TK", "NU"),
+             "southgeorgiaandsouthsandwichislands": ("GS",)}, {}, []
+    for p in pages:
+        slug, name = p["base_path"].rstrip("/").split("/")[-1], plain(re.sub(r" travel advice$", "", p["title"].strip()))
+        for cc in other.get(name) or ([by[name]] if name in by else []):
+            out[cc] = [slug, str(p.get("public_updated_at") or "")[:10]]
+        if not (name in other or name in by):
+            lost.append(slug)
+    if len(out) < 180:
+        raise ValueError(f"only {len(out)} countries of {len(pages)} pages")
+    write("advice.json", out)
+    print(f"travel advice: {len(out)} countries; no country for {lost}")
+
+
+for part in (rates, public_holidays, advice):
     try:
         part()
     except Exception as e:

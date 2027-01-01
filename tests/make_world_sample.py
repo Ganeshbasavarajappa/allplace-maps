@@ -41,15 +41,26 @@ def shp(name, rows, crs=4326, folder="", stem="areas"):
 
 
 # ---- Overture: states and counties (pipeline/build.py world_units), towns
-U = [("u1", "region", "JP", "JP-26", "京都府", "Kyoto Prefecture", "Q120730", box(135.0, 34.7, 136.0, 35.7)), ("u2", "region", "DE", "DE-NW", "Nordrhein-Westfalen", "North Rhine-Westphalia", "Q1198", box(5.9, 50.3, 9.5, 52.5)),
-     ("u3", "region", "US", "US-IL", "Illinois", "Illinois", "Q1204", box(-91, 37, -87, 42)), ("u4", "region", "NP", "NP-P3", "बागमती प्रदेश", "Bagmati Province", "Q28173809", box(84.5, 27.1, 86.6, 28.4)),
-     ("u5", "county", "DE", "DE-BE", "Berlin", None, "Q64", box(13.15, 52.37, 13.70, 52.64))]   # about Berlin's size and place: recognised as the district of that name
-pd.DataFrame([(*u[:7], shapely.to_wkb(u[7])) for u in U], columns=["id", "subtype", "country", "region", "name", "en", "wd", "wkb"]).to_parquet(raw / f"overture_units_{REL}.parquet")
+# regions: only one in Japan, Germany and the USA, so their states stay Natural Earth's; all of them in Nepal (today's provinces, here as
+# strips from west to east) and in the United Kingdom (its four nations, where Natural Earth has 232 boroughs and counties)
+U = [("u1", "region", "JP", "JP-26", "京都府", "Kyoto Prefecture", "Q120730", None, box(135.0, 34.7, 136.0, 35.7)), ("u2", "region", "DE", "DE-NW", "Nordrhein-Westfalen", "North Rhine-Westphalia", "Q1198", "state", box(5.9, 50.3, 9.5, 52.5)),
+     ("u3", "region", "US", "US-IL", "Illinois", "Illinois", "Q1204", "state", box(-91, 37, -87, 42)), ("u5", "county", "DE", "DE-BE", "Berlin", None, "Q64", None, box(13.15, 52.37, 13.70, 52.64)),   # about Berlin's size and place: recognised as the district of that name
+     ("u6", "region", "FR", "FR-GUA", "Guadeloupe", "Guadeloupe", "Q17012", "region", box(-61.9, 15.8, -61.0, 16.6))]
+ne = gpd.read_file(raw / "ne_admin1.geojson")
+nepal = ne[ne["adm0_a3"] == "NPL"].geometry.union_all()
+for i, (nm, en, wd) in enumerate((("सुदूरपश्चिम प्रदेश", "Sudurpashchim Province", "Q28173807"), ("कर्णाली प्रदेश", "Karnali Province", "Q28173806"), ("लुम्बिनी प्रदेश", "Lumbini Province", "Q28173805"), ("गण्डकी प्रदेश", "Gandaki Province", "Q28173804"),
+                                  ("बागमती प्रदेश", "Bagmati Province", "Q28173803"), ("मधेश प्रदेश", "Madhesh Province", "Q28173801"), ("कोशी प्रदेश", "Koshi Province", "Q28173799"))):
+    edge = [80.0, 81.3, 82.4, 83.4, 84.6, 86.0, 86.8, 88.3]
+    U.append((f"np{i}", "region", "NP", f"NP-P{7 - i}", nm, en, wd, "province", nepal.intersection(box(edge[i], 26, edge[i + 1], 31))))
+for code, nm, wd in (("ENG", "England", "Q21"), ("SCT", "Scotland", "Q22"), ("WLS", "Wales", "Q25"), ("NIR", "Northern Ireland", "Q26")):
+    U.append((f"gb{code}", "region", "GB", f"GB-{code}", nm, nm, wd, "country", ne[(ne["adm0_a3"] == "GBR") & (ne["geonunit"] == nm)].geometry.union_all()))
+pd.DataFrame([(*u[:8], shapely.to_wkb(u[8])) for u in U], columns=["id", "subtype", "country", "region", "name", "en", "wd", "kind", "wkb"]).to_parquet(raw / f"overture_units_{REL}.parquet")
 T = [("t1", "locality", "JP", "JP-26", "京都市", "Kyoto", "Q34600", 1463723, "city", "city", box(135.6, 34.9, 135.9, 35.3)), ("t2", "locality", "JP", "JP-26", "宇治市", "Uji", "Q200935", 179630, "city", None, box(135.75, 34.8, 135.9, 34.9)),
      ("t3", "locality", "DE", "DE-NW", "Köln", "Cologne", "Q365", 1084831, "city", "city", box(6.77, 50.83, 7.16, 51.08)), ("t4", "localadmin", "DE", "DE-NW", "Deutz", None, "Q163026", 0, None, "municipality", box(6.96, 50.92, 7.00, 50.95)),
      ("t5", "locality", "DE", "DE-BE", "Berlin", "Berlin", "Q64", 3769495, "city", "city", box(13.09, 52.34, 13.76, 52.68)), ("t6", "locality", "US", "US-IL", "Springfield", None, "Q28515", 114394, "city", "city", box(-89.77, 39.67, -89.55, 39.88)),
      ("t7", "locality", "US", "US-MO", "Springfield", None, "Q135615", 169176, "city", "city", box(-93.41, 37.08, -93.18, 37.28)), ("t8", "locality", "NP", "NP-P3", "काठमाडौँ", "Kathmandu", "Q3037", 845767, "city", "metropolitan city", box(85.27, 27.66, 85.38, 27.75)),
      ("t9", "localadmin", "PK", None, "Claimed Town", None, None, 5000, None, None, box(75.0, 35.0, 75.3, 35.2)), ("t11", "county", "DE", "DE-NW", "Rheinkreis", None, "Q999", 0, None, "rural district", box(6.5, 50.6, 7.4, 51.2)), ("u5", "county", "DE", "DE-BE", "Berlin", None, "Q64", 0, None, None, box(13.15, 52.37, 13.70, 52.64)),
+     ("t12", "locality", "US", "US-IL", "Capital Township", None, None, 0, None, "locality", box(-89.70, 39.75, -89.60, 39.85)),
      ("t10", "locality", "FR", "FR-IDF", "Paris", "Paris", "Q90", 2133111, "city", "commune", box(2.22, 48.81, 2.47, 48.91))]
 d = pd.DataFrame([(*t[:10], shapely.to_wkb(t[10])) for t in T], columns=["id", "subtype", "country", "region", "name", "en", "wd", "pop", "size", "kind", "wkb"])
 out = raw / f"towns_{REL}"
@@ -65,6 +76,8 @@ shp("cb_us_state.zip", [({"STATEFP": "17", "STUSPS": "IL", "NAME": "Illinois"}, 
 put("tiger.html", "".join(f'<a href="TIGER{y}/">TIGER{y}/</a>' for y in (2024, 2025, 2026)) + '<a href="TIGER2020PL/">x</a>')
 for folder, tag, rows in (("CD", "cd120", [({"CD120FP": "13", "NAMELSAD": "Congressional District 13", "GEOID": "1713"}, box(-91, 38, -87, 40)), ({"CD120FP": "ZZ", "NAMELSAD": "Undefined", "GEOID": "17ZZ"}, box(-87.2, 41, -86.8, 42))]),
                           ("SLDL", "sldl", [({"SLDLST": "095", "NAMELSAD": "State House District 95", "GEOID": "17095"}, box(-90, 39, -89, 40))]),
+                          ("UNSD", "unsd", [({"UNSDLEA": "37740", "NAME": "Springfield School District 186", "GEOID": "1737740"}, box(-89.75, 39.7, -89.55, 39.9)), ({"UNSDLEA": "99997", "NAME": "School District Not Defined", "GEOID": "1799997"}, box(-88, 41, -87.6, 41.2))]),
+                          ("ELSD", "elsd", [({"ELSDLEA": "09930", "NAME": "Chatham Elementary District", "GEOID": "1709930"}, box(-89.9, 39.6, -89.76, 39.69))]), ("SCSD", "scsd", [({"SCSDLEA": "09940", "NAME": "Chatham High School District", "GEOID": "1709940"}, box(-89.95, 39.55, -89.76, 39.69))]),
                           ("SLDU", "sldu", [({"SLDUST": "048", "NAMELSAD": "State Senate District 48", "GEOID": "17048"}, box(-90.5, 39, -89, 40.5))])):
     put(f"tiger_2026_{folder}.html", "".join(f'<tr><td><a href="tl_2026_{f:02d}_{tag}.zip">tl_2026_{f:02d}_{tag}.zip</a></td></tr>' for f in range(1, 57)))
     for f in (17, 29):   # the same districts in both states: each is cut to its own state
@@ -73,7 +86,9 @@ shp("cb_zcta.zip", [({"ZCTA5CE20": "62701"}, box(-89.66, 39.79, -89.64, 39.81)),
 
 # ---- other countries
 arcgis("uk_pcon", [({"PCON24CD": "E14001290", "PCON24NM": "Holborn and St Pancras", "PCON24NMW": " "}, box(-0.17, 51.51, -0.11, 51.57)), ({"PCON24CD": "W07000112", "PCON24NM": "Ynys Môn", "PCON24NMW": "Ynys Môn"}, box(-4.7, 53.1, -4.0, 53.45))], "FID")
-arcgis("uk_ward", [({"WD26CD": "E05013662", "WD26NM": "King's Cross", "WD26NMW": " ", "LAD26CD": "E09000007", "LAD26NM": "Camden"}, box(-0.135, 51.525, -0.11, 51.54))], "FID", 250)
+arcgis("uk_ward", [({"WD26CD": "E05013662", "WD26NM": "King's Cross", "WD26NMW": " ", "LAD26CD": "E09000007", "LAD26NM": "Camden"}, box(-0.135, 51.525, -0.11, 51.54)),
+                   ({"WD26CD": "S13002920", "WD26NM": "City Centre", "WD26NMW": " ", "LAD26CD": "S12000036", "LAD26NM": "City of Edinburgh"}, box(-3.22, 55.94, -3.16, 55.97))], "FID", 250)
+arcgis("uk_police", [({"PFA23CD": "E23000001", "PFA23NM": "Metropolitan Police"}, box(-0.51, 51.28, 0.33, 51.69)), ({"PFA23CD": "E23000002", "PFA23NM": "Cumbria"}, box(-3.6, 54.1, -2.2, 55.1))], "FID", 10)
 shp("ca_fed.zip", [({"FED_NUM": 35075, "ED_NAMEE": "Ottawa Centre", "ED_NAMEF": "Ottawa-Centre"}, box(-75.75, 45.36, -75.66, 45.43))], 3347, "FED_CA_2023_EN/")
 arcgis("ca_fsa", [({"CFSAUID": "K1P", "PRUID": "35", "PRNAME": "Ontario"}, box(-75.71, 45.41, -75.69, 45.43))], page=50)
 arcgis("nz_ged", [({"GED2025_V1_00": "001", "GED2025_V1_00_NAME": "Auckland Central", "LAND_AREA_SQ_KM": 488.1}, box(174.7, -36.9, 176.2, -36.0))], page=8)

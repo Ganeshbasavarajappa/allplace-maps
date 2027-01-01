@@ -94,6 +94,7 @@ def facts(d) -> dict:
         "at": [round((int(at[4]) + int(at[5]) / 60) * (-1 if at[6] == "W" else 1), 2), round((int(at[1]) + int(at[2]) / 60) * (-1 if at[3] == "S" else 1), 2)] if at else None, "cli": short(get(d, g + "Climate")), "ter": short(get(d, g + "Terrain"), 130),
         "hi": point(get(d, g + "Elevation > highest point")), "lo": point(get(d, g + "Elevation > lowest point")), "coast": short(re.sub(r"\s*\(.*", "", clean(get(d, g + "Coastline"))), 40),
         "haz": short(get(d, g + "Natural hazards"), 130), "forest": figure(get(d, g + "Land use > forest"), r"^([\d.]+%)"),
+        "pop": figure(get(d, p + "Population > total"), r"^([\d,]+)$"),
         "cities": cities(get(d, p + "Major urban areas - population")), "med": figure(get(d, p + "Median age > total"), r"^([\d.]+)"), "life": figure(get(d, p + "Life expectancy at birth > total population"), r"^([\d.]+)"),
         "lit": figure(get(d, p + "Literacy > total population"), r"^([\d.]+%)"), "urb": figure(get(d, p + "Urbanization > urban population"), r"^([\d.]+%)"), "rel": short(re.sub(r"\s*\(\d{4}[^)]*\)\s*$", "", clean(get(d, p + "Religions"))), 130),
         "gdp": figure(newest(d, e + "Real GDP per capita"), r"^(\$[\d,.]+)"), "gdpt": figure(get(d, e + "GDP (official exchange rate)"), r"^(\$[\d,.]+ (?:trillion|billion|million))"),
@@ -152,6 +153,9 @@ def main(book: str, ne: str):
     for cc, row in out.items():   # elsewhere too it gives only the royal anthem and not the country's own
         if row.get("song") == "God Save the King" and cc != "GB":
             del row["song"]
+    for cc, row in out.items():   # newer than the map source's estimates of 2019
+        if (n := row.pop("pop", None)) and len(n) == 2 and int(n[0].replace(",", "")) > 0 and cc != "PS":   # its page counts the West Bank only
+            have[cc]["pop"], have[cc]["py"] = int(n[0].replace(",", "")), n[1]
     tz = zones()
     out["IN"]["leg"] = "Parliament (Sansad); Lok Sabha: 543 seats; Rajya Sabha: 245 seats"   # no nominated Lok Sabha members since 2020
     for cc in have:
@@ -164,6 +168,7 @@ def main(book: str, ne: str):
                 row["tzn"] = n
         if cc in wd:
             row["q"] = wd[cc]
+    (Path(__file__).resolve().parents[1] / "web" / "countries.json").write_text(json.dumps(list(have.values()), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     dst = Path(__file__).resolve().parents[1] / "web" / "country_facts.json"
     dst.write_text(json.dumps(dict(sorted(out.items())), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(len(out), "countries and territories,", dst.stat().st_size // 1024, "KB; with facts:", sum(len(r) > 5 for r in out.values()), "| with Wikidata:", sum("q" in r for r in out.values()), "| not used:", lost)

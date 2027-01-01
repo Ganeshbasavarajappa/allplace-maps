@@ -23,8 +23,10 @@ PLACES = [
 TAPS = {"kyoto": "35.0116,135.7681", "london": "51.5308,-0.1238", "new-york": "40.7589,-73.9851", "chicago": "41.8827,-87.6233", "paris": "48.8584,2.2945", "cologne": "50.9413,6.9583", "toronto": "43.6426,-79.3871",
         "sydney": "-33.8568,151.2153", "auckland": "-36.8485,174.7633", "dublin": "53.3498,-6.2603", "kuala-lumpur": "3.1579,101.7116", "seoul": "37.5665,126.978", "singapore": "1.2834,103.8607", "warsaw": "52.2297,21.0122",
         "nairobi": "-1.2864,36.8172", "lagos": "6.4541,3.3947", "cairo": "30.0444,31.2357", "sao-paulo": "-23.5505,-46.6333", "mexico-city": "19.4326,-99.1332", "istanbul": "41.0054,28.9768", "jakarta": "-6.1754,106.8272",
-        "dhaka": "23.8103,90.4125", "kathmandu": "27.7172,85.324", "colombo": "6.9271,79.8612", "dubai": "25.1972,55.2744", "beijing": "39.9163,116.3972", "a-village-in-france": "43.9119,5.2", "kolar": "13.137,78.13", "bengaluru": "12.9716,77.5946", "cape-town": "-33.9249,18.4241", "amsterdam": "52.3731,4.8926", "arabian-sea": "15.2,71.5", "north-sea": "56,3"}
-SEARCHES = ["eiffel tower", "machu picchu", "taj mahal", "kilimanjaro", "statue of liberty", "louvre", "serengeti", "sahara", "10115", "90210", "SW1A 1AA", "holborn and st pancras", "springfield", "cologne", "münchen", "東京", "नेपाल", "nairobi",
+        "dhaka": "23.8103,90.4125", "kathmandu": "27.7172,85.324", "colombo": "6.9271,79.8612", "dubai": "25.1972,55.2744", "beijing": "39.9163,116.3972", "a-village-in-france": "43.9119,5.2", "kolar": "13.137,78.13", "bengaluru": "12.9716,77.5946", "cape-town": "-33.9249,18.4241", "amsterdam": "52.3731,4.8926", "arabian-sea": "15.2,71.5", "north-sea": "56,3",
+        "male": "4.1755,73.5093", "suva": "-18.1416,178.4419", "honolulu": "21.3069,-157.8583", "reykjavik": "64.1466,-21.9426", "moscow": "55.7558,37.6173", "hanoi": "21.0285,105.8542", "manila": "14.5995,120.9842", "lima": "-12.0464,-77.0428",
+        "addis-ababa": "9.03,38.74", "edinburgh": "55.9533,-3.1883", "milan": "45.4642,9.19", "madrid": "40.4168,-3.7038", "noumea": "-22.2735,166.4481"}
+SEARCHES = ["eiffel tower", "machu picchu", "taj mahal", "kilimanjaro", "statue of liberty", "louvre", "serengeti", "sahara", "10115", "90210", "SW1A 1AA", "holborn and st pancras", "springfield", "cologne", "turkey", "tokyo", "münchen", "東京", "नेपाल", "nairobi",
             "sabarimala", "kolar", "japan", "germany", "kenya", "brazil", "karnataka", "bavaria"]
 CALM = """tilted => new Promise(done => { const t0 = Date.now(); let calm = 0; const look = () => {
     const m = window.__map, ok = m && m.isStyleLoaded() && m.areTilesLoaded() && !m.isMoving() && (!tilted || (m.getLayer('land') && !/Loading/.test(document.querySelector('#legend').textContent)));
@@ -86,11 +88,31 @@ async def cards(b, site, out, notes):
     await ctx.close()
 
 
+async def links(b, notes):
+    """Do the official pages that the app links to (and those waiting in config/registers.json) still answer, and under which title?"""
+    js = (ROOT / "web/app.js").read_text(encoding="utf-8"); land = js[js.index("const LAND = {"):js.index("function landRecords")]
+    eu = re.search(r"const EU = new Set\('([A-Z ]+)'", js)[1].split()
+    want = [x["u"] for x in json.loads((ROOT / "config/registers.json").read_text(encoding="utf-8"))] + [f"https://{u}" for u in re.findall(r"\['[^']+', '([a-z0-9./-]+)'\]", land)] \
+        + [f"https://e-justice.europa.eu/topics/registers-business-insolvency-land/land-registers-eu-countries/{'el' if c == 'GR' else c.lower()}_en" for c in eu] + re.findall(r"https://[^'\"`\s)]+", (ROOT / "web/guides.js").read_text(encoding="utf-8"))
+    ctx = await b.new_context(); gate = asyncio.Semaphore(8)
+
+    async def ask(u):
+        async with gate:
+            try:
+                r = await ctx.request.get(u, timeout=40000); t = re.search(r"<title[^>]*>(.*?)</title>", (await r.body())[:300000].decode("utf-8", "replace"), re.S | re.I)
+                return f"{r.status} {u}{' -> ' + r.url if r.url.rstrip('/') != u.rstrip('/') else ''} | {' '.join(t[1].split())[:110] if t else '(no title)'}"
+            except Exception as e:
+                return f"FAILED {u} | {str(e).splitlines()[0][:140]}"
+    notes.append("\nlinks to official pages\n" + "\n".join(await asyncio.gather(*(ask(u) for u in dict.fromkeys(want))))); await ctx.close()
+
+
 async def main(site, out):
     out.mkdir(parents=True, exist_ok=True); notes = [published(site)]
     async with async_playwright() as p:
         b = await p.chromium.launch(args=["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
         await cards(b, site, out, notes)
+        try: await links(b, notes)
+        except Exception as e: notes.append(f"links: FAILED {type(e).__name__}: {e}")
         for name, at, views, roads in PLACES:
             ctx = await b.new_context(viewport={"width": 400, "height": 860}, has_touch=True, is_mobile=True, device_scale_factor=1)
             await ctx.add_init_script(CAPTURE); await ctx.add_init_script(f"localStorage.setItem('bm.views', {json.dumps(json.dumps(views))}); localStorage.setItem('bm.roads', {json.dumps(json.dumps(roads))})")

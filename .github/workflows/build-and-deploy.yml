@@ -58,7 +58,7 @@ jobs:
           data = [[k, {a: b for a, b in l.items() if a not in looks}] for k in ("levels", "overlays", "places") for l in c[k]]
           digest = lambda keep: hashlib.sha256(json.dumps([x for x in data if keep(x[1])], sort_keys=True).encode()).hexdigest()[:12]
           print("layers=" + digest(lambda l: "made_by" not in l))
-          print("abroad=" + digest(lambda l: l["id"] in ("town", "pc", "ac", "ward", "zip")))
+          print("abroad=" + digest(lambda l: l["id"] in ("town", "pc", "ac", "ward", "zip", "police", "school")))
           EOF
           echo "opts=$opts" >> "$GITHUB_OUTPUT"
 
@@ -165,6 +165,8 @@ jobs:
       - name: Build the places data
         id: mkspots
         if: steps.places.outputs.build == 'yes'
+        timeout-minutes: 60   # a service that refuses must not cost the deploy
+        continue-on-error: true
         run: |
           export PATH="$HOME/tippecanoe-bin:$PATH"
           pip install -q -r pipeline/requirements.txt
@@ -182,7 +184,7 @@ jobs:
       - name: Build the world data
         id: mkworld
         if: steps.abroad.outputs.build == 'yes'
-        timeout-minutes: 150   # a server that hangs must not cost the deploy
+        timeout-minutes: 130   # a server that hangs must not cost the deploy
         continue-on-error: true
         run: |
           export PATH="$HOME/tippecanoe-bin:$PATH"

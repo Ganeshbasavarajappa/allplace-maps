@@ -64,7 +64,8 @@ print("ok")
 # GeoNames' main file and Overture's base and places themes, for pipeline/spots.py
 import io, zipfile
 R = [("Belgrade", "Belgrade", "Beograd,Belgrad,Београд,Belgrado,Beogradi,Belgrad stad,बेलग्रेड", 44.804, 20.4651, "P", "PPLC", "RS", 1273651, ""), ("Mumbai", "Mumbai", "Bombay,Bombai,Mumbay,मुंबई", 19.0728, 72.8826, "P", "PPLA", "IN", 12691836, ""),
-     ("Kolar", "Kolar", "Kolar,Kolara", 13.1377, 78.1299, "P", "PPL", "IN", 138462, ""), ("Smallville", "Smallville", "", 44.9, 20.9, "P", "PPL", "RS", 300, ""),
+     ("Kolar", "Kolar", "Kolar,Kolara", 13.1377, 78.1299, "P", "PPL", "IN", 138462, ""), ("Springfield", "Springfield", "Спрингфилд,si pu lin fei er de", 39.80, -89.65, "P", "PPLA", "US", 114394, ""),
+     ("Smallville", "Smallville", "", 44.9, 20.9, "P", "PPL", "RS", 300, ""),
      ("Jog Falls", "Jog Falls", "Gersoppa Falls,Joga,Jog Waterfall,Gerosoppa", 14.2294, 74.8125, "H", "FLLS", "IN", 0, ""), ("Nandi Hills", "Nandi Hills", "Nandidurg", 13.3702, 77.6835, "T", "MT", "IN", 0, "1478"),
      ("Mount Everest", "Mount Everest", "Sagarmatha,Chomolungma,Everest,Qomolangma,Monte Everest,Mont Everest,Everestas", 27.98791, 86.92529, "T", "PK", "NP", 0, "8848"), ("Knob", "Knob", "", 40.1, -80.2, "T", "MT", "US", 0, "300"),
      ("Kolar Betta", "Kolar Betta", "", 13.145, 78.10, "T", "HLL", "IN", 0, "1200"), ("Palar", "Palar", "Palar River,Palar Nadi,Palaru", 13.10, 78.20, "H", "STM", "IN", 0, "")]
@@ -78,13 +79,14 @@ pd.DataFrame([("falls", "Jog Falls", None, "Q1", 74.812, 14.229), ("dam", "Betam
 pd.DataFrame([("Kolaramma Temple", None, "hindu_temple", 0.98, 78.129, 13.134), ("Doubtful Temple", None, "hindu_temple", 0.8, 78.13, 13.13), ("Kolar Boating Point", None, "boat_rental_and_training", 0.8, 78.14, 13.12)],
              columns=["name", "en", "cat", "conf", "lon", "lat"]).to_parquet(raw / "overture_spots_sights_2026-12-16.0.parquet")
 
-# Landmarks as QLever sends them (CSV): one file for each kind in pipeline/spots.py
+# Landmarks as QLever sends them (CSV): eight kinds of pipeline/spots.py in each file
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
 import spots
 L = {"tower": [("Q243", "Eiffel Tower", "POINT(2.294479 48.858296)", 190)], "peak": [("Q513", "Mount Everest", "POINT(86.925 27.988056)", 230), ("Q520", "Olympus Mons", "<http://www.wikidata.org/entity/Q111> Point(226.2 18.65)", 90)],
      "temple": [("Q6426597", "Kolaramma Temple", "POINT(78.1291 13.1341)", 5)], "museum": [("Q19675", "Louvre Museum", "POINT(2.335833 48.861111)", 160), ("Q5", "Nowhere Museum", "", 9)], "region": [("Q5451", "Himalayas", "POINT(83.931 28.598)", 180)]}
-for kind, _, _ in spots.LANDMARKS:
-    (raw / f"wikidata_{kind}.csv").write_text("item,name,at,links\n" + "".join(f'http://www.wikidata.org/entity/{q},{n},"{a}",{k}\n' for q, n, a, k in L.get(kind, [])), encoding="utf-8")
+for i in range(0, len(spots.LANDMARKS), 8):
+    (raw / f"wikidata_marks{i // 8}.csv").write_text("item,kind,name,at,links\n" + "".join(f'http://www.wikidata.org/entity/{q},{at}-{kind},{n},"{a}",{k}\n' for at, (kind, _, _) in enumerate(spots.LANDMARKS) if i <= at < i + 8
+                                                                                        for q, n, a, k in L.get(kind, [])), encoding="utf-8")
 (raw / "wikidata_names.csv").write_text("item,alt\n" + "".join(f"http://www.wikidata.org/entity/{q},{a}\n" for q, a in (("Q243", "Tour Eiffel"), ("Q243", "La dame de fer"), ("Q243", "एफ़िल टॉवर"), ("Q19675", "Musée du Louvre"), ("Q19675", "The Louvre"), ("Q5451", "Himalaya"), ("Q5451", "हिमालय"))), encoding="utf-8")
 (raw / "wikidata_plugs.csv").write_text("item,iso,plug\n" + "".join(f"http://www.wikidata.org/entity/{q},{c},{p}\n" for q, c, p in (("Q17", "JP", "NEMA 1-15"), ("Q17", "JP", "NEMA 5-15"), ("Q668", "IN", "BS 546"), ("Q668", "IN", "Europlug"),
                                           ("Q668", "IN", "AC power plugs and sockets: British and related types"), ("Q668", "IN", "Some new plug"))), encoding="utf-8")

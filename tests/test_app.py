@@ -338,7 +338,7 @@ async def main():
             t = await sheet_at(pg, "28.63000,77.22000")
             check("City ward" in t and "Land records (Bhu-lekh)" in t, f"Delhi: ward and land records: {t[:260]!r}")
             t = await sheet_at(pg, "40.75000,-73.99000")
-            check("New York" in t and "District / county" in t and re.search(r"ZIP code area \| 100\d\d", t) is not None and "Nearest postal code" not in t, f"Manhattan: county and ZIP area: {t[:300]!r}")
+            check("County | New York" in t and "ISO code US-NY" in t and re.search(r"ZIP code area \| 100\d\d", t) is not None and "Nearest postal code" not in t, f"Manhattan: county and ZIP area: {t[:300]!r}")
             check(await pg.locator('[data-dl^="district:"]').count() == 0, "no KML button for districts without export files")
             # directions: From and To, travel modes, alternatives, steps, dragging, link
             await pg.goto(f"http://localhost:{PORT}/?r=dir#map=9/13.0/77.9"); await pg.wait_for_timeout(3000)

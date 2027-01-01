@@ -1,5 +1,5 @@
 /* What is known about a place: an article and a picture from Wikipedia, facts from Wikidata, weather and local time from
-   Open-Meteo. This file only asks and reads; app.js draws. Every function gives null when there is nothing, no connection, or
+   Open-Meteo, earthquakes from the US Geological Survey. This file only asks and reads; app.js draws. Every function gives null when there is nothing, no connection, or
    the service asks for a pause. Terms: Wikipedia text CC BY-SA 4.0 and Wikidata CC0 (at most 3 requests at a time, and a
    pause when they say so); Open-Meteo CC BY 4.0, free for non-commercial use. */
 window.ABOUT = (() => {
@@ -32,9 +32,12 @@ function wiki(host, params) {
   }
   return kept.get(url);
 }
-async function plain(url) {   // Open-Meteo
+const rest = {};   // host -> until when it is left alone
+async function plain(url) {   // Open-Meteo: 10,000 requests a day for one address on the internet, which many phones of a network may share
+  const host = new URL(url).host.split('.').slice(-2).join('.');
+  if (Date.now() < rest[host]) return null;
   if (!kept.has(url)) {
-    kept.set(url, fetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null).then(v => { if (!v) kept.delete(url); else setTimeout(() => kept.delete(url), 6e5); return v; }));   // ten minutes
+    kept.set(url, fetch(url).then(r => { if (r.status === 429) rest[host] = Date.now() + 18e5; return r.ok ? r.json() : null; }).catch(() => null).then(v => { if (!v) kept.delete(url); else setTimeout(() => kept.delete(url), 6e5); return v; }));   // ten minutes
   }
   return kept.get(url);
 }
@@ -109,7 +112,7 @@ const readable = e => Object.keys(LANGS).filter(l => e?.sitelinks?.[`${l}wiki`])
 /* ---- Wikipedia: the beginning of an article with its picture */
 const PAGE = { prop: 'extracts|pageimages|info|pageprops|description', ppprop: 'wikibase_item|disambiguation', exintro: '1', explaintext: '1', exchars: '700', piprop: 'thumbnail|name', pithumbsize: '480', pilicense: 'free', inprop: 'url', redirects: '1' };
 function shorten(t, n = 420) {   // whole sentences
-  t = String(t || '').replace(/\s*\([^()]*(?:\([^()]*\)[^()]*)*\)/, m => (m.length > 60 ? '' : m)).replace(/\s+/g, ' ').replace(/(\.\.\.|…)$/, '').trim();   // a long first bracket holds only names in other scripts
+  t = String(t || '').replace(/\s*\([^()]*(?:\([^()]*\)[^()]*)*\)/, m => (m.length > 60 ? '' : m)).replace(/\s*\([\s;,/]*\)/g, '').replace(/\s+/g, ' ').replace(/(\.\.\.|…)$/, '').trim();   // a long first bracket holds only names in other scripts; "( )" held a sound
   if (t.length <= n) return t;
   let at = 0;
   for (const m of t.slice(0, n).matchAll(/[.!?](?=\s)|[।。]/g)) if (!/(?:^|[\s(])(?:St|Mt|Dr|No|Nos|c|ca|approx|lit|[A-Z])$/.test(t.slice(0, m.index))) at = m.index + 1;   // not after "St." or an initial
@@ -156,13 +159,20 @@ const FROM = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west'
 async function weather(ll, sea = false) {   // the spot is rounded to about 1 km before it is sent; at sea with the waves
   const at = `latitude=${ll.lat.toFixed(2)}&longitude=${ll.lng.toFixed(2)}&timezone=auto`;
   const airP = plain(`https://air-quality-api.open-meteo.com/v1/air-quality?${at}&current=us_aqi`), waveP = sea ? plain(`https://marine-api.open-meteo.com/v1/marine?${at}&current=wave_height,wave_period,sea_surface_temperature`) : null;
-  const w = await plain(`https://api.open-meteo.com/v1/forecast?${at}&current=temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&forecast_days=7`);
+  const w = await plain(`https://api.open-meteo.com/v1/forecast?${at}&current=temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max&forecast_days=7`);
   if (!w?.current) return null;
   const aqi = (await airP)?.current?.us_aqi, wave = (await waveP)?.current, c = w.current, d = w.daily || {}, n = Math.round;
-  return { zone: w.timezone, shift: w.utc_offset_seconds, temp: n(w.current.temperature_2m), sky: SKY[w.current.weather_code] || '', hi: n(d.temperature_2m_max?.[0]), lo: n(d.temperature_2m_min?.[0]), rain: d.precipitation_probability_max?.[0],
+  return { zone: w.timezone, shift: w.utc_offset_seconds, temp: n(w.current.temperature_2m), sky: SKY[w.current.weather_code] || '', hi: n(d.temperature_2m_max?.[0]), lo: n(d.temperature_2m_min?.[0]), rain: d.precipitation_probability_max?.[0], uv: d.uv_index_max?.[0] == null ? null : n(d.uv_index_max[0]),
     days: (d.time || []).map((day, i) => d.temperature_2m_max?.[i] != null && ({ day, icon: ICONS.find(([x]) => d.weather_code?.[i] <= x)?.[1] || '', sky: SKY[d.weather_code?.[i]] || '', hi: n(d.temperature_2m_max?.[i]), lo: n(d.temperature_2m_min?.[i]), rain: d.precipitation_probability_max?.[i] })).slice(1).filter(Boolean),
     rise: d.sunrise?.[0]?.slice(11, 16), set: d.sunset?.[0]?.slice(11, 16), wind: c.wind_speed_10m == null ? null : { v: c.wind_speed_10m, gust: c.wind_gusts_10m, from: FROM[n((c.wind_direction_10m || 0) / 45) % 8] },
     wave: wave?.wave_height == null ? null : { h: wave.wave_height, every: wave.wave_period, water: wave.sea_surface_temperature }, aqi: aqi == null ? null : n(aqi), air: aqi == null ? '' : AIR.find(([x]) => aqi <= x)[1] };
+}
+/* ---- US Geological Survey (public domain): the earthquakes of the last twelve months within 100 km, of magnitude 4 and more */
+async function quakes(ll) {   // the spot is rounded to about 10 km before it is sent
+  const since = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10), MOST = 50;
+  const d = await plain(`https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude=${ll.lat.toFixed(1)}&longitude=${ll.lng.toFixed(1)}&maxradiuskm=100&minmagnitude=4&starttime=${since}&orderby=magnitude&limit=${MOST}`);
+  const list = (d?.features || []).filter(f => f.properties?.type === 'earthquake' && f.properties.mag >= 4), top = list[0]?.properties;
+  return top ? { n: list.length, more: list.length >= MOST, mag: top.mag, place: String(top.place || ''), day: new Date(top.time).toISOString().slice(0, 10), url: /^https:\/\/earthquake\.usgs\.gov\//.test(top.url || '') ? top.url : '' } : null;
 }
 function clock(zone) {   // the time there now, and how far it is from here
   try {
@@ -172,5 +182,5 @@ function clock(zone) {   // the time there now, and how far it is from here
     return { text, diff: min ? `${h ? `${h} h` : ''}${h && m ? ' ' : ''}${m ? `${m} min` : ''} ${min > 0 ? 'ahead of' : 'behind'} you` : '' };
   } catch { return null; }
 }
-return { LANGS, qid, entity, names, facts, leaders, article, readable, page, around, seek, weather, clock, word, shorten };
+return { LANGS, qid, entity, names, facts, leaders, article, readable, page, around, seek, weather, quakes, clock, word, shorten };
 })();

@@ -13,6 +13,7 @@ A Google-Maps-like web app (installable PWA) for India and the world. Administra
 ## Layout
 ```
 config/layers.json        levels + overlays: id, label, colours, zoom ranges, export/search flags, attribution, parts
+config/registers.json     official land registers by country, to be linked from the card; tests/live_check.py tests every official link after a deploy
 pipeline/build.py         downloads sources and builds web/tiles/*.pmtiles, web/search/*.json, web/shapes/**, web/build.json
 pipeline/serve.py         local server with HTTP Range support (needed for PMTiles)
 pipeline/fetch_fonts.sh   downloads the label font (Noto Sans Regular glyphs, OFL) into web/fonts
@@ -27,15 +28,15 @@ pipeline/world.py          towns, constituencies, wards, postcode areas outside 
 pipeline/tilehead.py       `bounds` in build.json: where each tile file reaches, so the app opens only files that cover the place
 pipeline/countries.py      web/countries.json (committed): facts for the country cards and the quiz
 pipeline/country_facts.py  web/country_facts.json (committed): more facts, from the last CIA World Factbook; plug types and voltage come with spots.py (web/power.json, made in CI)
-pipeline/today.py          every deploy: web/rates.json (exchange rates) and web/holidays.json (public holidays); a missing file only leaves its row out
-web/about.js               asks Wikipedia, Wikidata and Open-Meteo about a place (window.ABOUT); app.js draws the answers
+pipeline/today.py          every deploy: web/rates.json (exchange rates), web/holidays.json (public holidays), web/advice.json (travel advice pages); a missing file only leaves its row out
+web/about.js               asks Wikipedia, Wikidata, Open-Meteo and the USGS (earthquakes) about a place (window.ABOUT); app.js draws the answers
 web/guides.js              permission rules and official links for treks and pilgrim places, with the date they were checked
 web/sw.js, manifest.json  PWA; sw.js also serves saved offline areas
 tests/                    offline browser tests (Playwright) and synthetic sample data
 .github/workflows/build-and-deploy.yml   build data (cached between runs) and deploy to GitHub Pages
 .github/workflows/live-check.yml         pictures of the live site after each deploy
 ```
-Generated output (`build/`, `web/tiles`, `web/search`, `web/shapes`, `web/build.json`, `web/layers.json`, `web/fonts`, `web/icons/*.png`, `web/emergency.json`, `web/power.json`, `web/rates.json`, `web/holidays.json`, `web/sights`) is git-ignored and built in CI.
+Generated output (`build/`, `web/tiles`, `web/search`, `web/shapes`, `web/build.json`, `web/layers.json`, `web/fonts`, `web/icons/*.png`, `web/emergency.json`, `web/power.json`, `web/rates.json`, `web/holidays.json`, `web/advice.json`, `web/sights`) is git-ignored and built in CI.
 
 ## Commands
 ```bash
@@ -61,8 +62,12 @@ python pipeline/serve.py                   # http://localhost:8000
 - `world.py`: one entry of `AREAS` for each source (loader, areas expected, tolerance). A source that fails or has a wildly wrong count is left out with a warning, or its copy in `build/world/src` is used; `info.json` (`world-info.json` in the build report) lists `missing`, and the scheduled run tries again. `pick()` finds columns by pattern, since agencies rename them with every edition. To add a country: a loader, a line in `AREAS`, the sample in `tests/make_world_sample.py`, the licence in `docs/DATA_SOURCES.md` and the layer's `attribution`.
 - `town`: Overture `locality` + `localadmin` of every country but India, and the counties (`known_counties()`) that the district layer lacks. They nest: `rank` (by area) puts the smallest first, the card gives each its own row (`hits.town.rest`). `TOWN_MB` caps all files together: detail is lowered until they fit. `thin()` simplifies with shared borders kept.
 - `wd` in tiles = the number of the area's Wikidata item (`q` for named places). `add_names()` finds it for India, `match_units()` by shape for districts abroad.
-- About box: `subjects()` lists what an article can be about, `aboutOf()` asks, `aboutHTML()` draws. It is asked only when it comes into view (`watchAbout()`), and for a searched area through `aboutArea()`. `lookUp()` = the switch in the menu; off means no request to Wikimedia or Open-Meteo at all. All their text is escaped.
+- About box: `subjects()` lists what an article can be about, `aboutOf()` asks, `aboutHTML()` draws. It is asked only when it comes into view (`watchAbout()`), and for a searched area through `aboutArea()`. `lookUp()` = the switch in the menu; off means no request to Wikimedia, Open-Meteo or the USGS at all. All their text is escaped.
 - Numbers: `toLocaleString(NUM)`: lakhs on the subcontinent, thousands elsewhere.
+- States abroad: `world_states()` takes Overture's regions for each country where at least 85% of Natural Earth's states lie in exactly one of them, else Natural Earth's (coarser, some years old); `states outside India` in the build report says which. `t` = what it is called there, `within` = the larger region (Greater London, England). Countries carry the names of `web/countries.json`.
+- Districts abroad: `t` from `DISTRICT_KIND`, `y` = the year of old borders (`OLD_DISTRICTS`), `d: 1` = the whole state. Towns: `d: 1` = the same area as the district, `2` = larger than it (`beside_district()`). `twice()` in the app then leaves the district's row out.
+- Search rows of areas carry `b` = the box of the main parts (`main_box()`: Tokyo without its far islands), and `c`, a point inside, where the middle of the box isn't. A `code` that equals the `fid` is not written into the tiles: it took a fifth of the village files.
+- `ashore()`: on land that the coarse country or state outlines miss, the nearest one within about 20 km counts.
 - Districts are split into `district--in` (LGD, exported as KML) and `district--world` (geoBoundaries, `country` property, tiles only to zoom 8 through `part_tiles`, no export files). Old links `sel=district:<id>` fall back to the first part.
 - `panchayat` is merged from the villages (`BUILT['village']`, code column `gpc`), so it is built right after them.
 - Search and shape files are plain JSON after a build and gzipped after `pack.py`; read them with `getJSON` / `readJSON`, never `r.json()`.

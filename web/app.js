@@ -48,9 +48,9 @@ const KIND = { city: ['City or town', null, 'dot', '#334155'], falls: ['Waterfal
   theatre: ['Theatre, hall or library', 'sights', 'arch', '#be185d'], market: ['Market or shopping centre', 'sights', 'bag', '#c2410c'], sight: ['Sight', 'sights', 'star', '#b45309'], region: ['Natural region', null, 'dot', '#57534e'] };
 const OSM = { label: 'Place', color: '#0f766e' };   // a shop, bus stop, hotel … straight from the OpenStreetMap tiles
 const LEVELS = ['village', 'panchayat', 'town', 'taluk', 'district', 'state', 'country'];   // most detailed first; town: outside India
-const ROWS = ['hood', ...LEVELS, 'ward', 'ac', 'pc', 'pin', 'zip', 'postal', 'police', 'sea'];
+const ROWS = ['hood', ...LEVELS, 'ward', 'ac', 'pc', 'pin', 'zip', 'postal', 'school', 'police', 'sea'];
 // what an area is called in search results and in the sheet (abroad, `kind` in its tile says it: "Congressional district")
-const AREA = { town: 'Town', ac: 'Assembly constituency', pc: 'Lok Sabha constituency', ward: 'City ward', zip: 'Postcode area', hood: 'Neighbourhood' }, ABROAD = { ac: 'State legislature district', pc: 'Parliament constituency', ward: 'Council ward' };
+const AREA = { town: 'Town', ac: 'Assembly constituency', pc: 'Lok Sabha constituency', ward: 'City ward', zip: 'Postcode area', hood: 'Neighbourhood', police: 'Police station limits', school: 'School district' }, ABROAD = { ac: 'State legislature district', pc: 'Parliament constituency', ward: 'Council ward', police: 'Police force area' };
 const ICON = {
   share: '<svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.9l7.6-3.8M8.2 13.1l7.6 3.8"/></svg>',
   star: '<svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>',
@@ -1350,7 +1350,7 @@ async function head(key) {   // where a layer's file reaches and its zoom levels
   return (HEAD[key] ||= b ? { minLon: b[0], minLat: b[1], maxLon: b[2], maxLat: b[3], minZoom: b[4], maxZoom: b[5] } : await PM[key].getHeader());
 }
 async function lookup(lng, lat) {
-  const hits = {}, MORE = new Set(['hood', 'ac']);   // these nest or overlap: a neighbourhood in a bigger one, the districts of two chambers
+  const hits = {}, MORE = new Set(['hood', 'ac', 'school']);   // these nest or overlap: a neighbourhood in a bigger one, the districts of two chambers, elementary and high schools
   await Promise.all(LAYERS.filter(L => L.lookup !== 'nearest').flatMap(L => L.keys.map(async key => {   // points (postal) are matched by distance
     try {
       const p = PM[key], h = await head(key);
@@ -1362,7 +1362,29 @@ async function lookup(lng, lat) {
       if (found.length && (!hits[L.id] || hits[L.id].props.rank > found[0].props.rank)) hits[L.id] = { ...found[0], key, more: MORE.has(L.id) ? found.slice(1).map(f => f.props.name) : undefined, rest: L.id === 'town' ? found.slice(1) : undefined };
     } catch (e) { console.warn('lookup', key, e); }
   })));
+  if (hits.town && hits.country?.props.iso2 === 'US') {   // South Chicago, a township of the 1880s without inhabitants, comes after Chicago
+    const all = [hits.town, ...hits.town.rest], i = all.findIndex(x => x.props.t === 'City' && x.props.pop >= 1e5);
+    if (i > 0 && !all[0].props.pop) { const [city] = all.splice(i, 1); hits.town = { ...hits.town, ...city, rest: all.map(({ id, props }) => ({ id, props })) }; }
+  }
+  await ashore(hits, lng, lat).catch(e => console.warn('ashore', e));
   return hits;
+}
+/* The outlines of countries and states are coarse along a coast: parts of Lagos and many an atoll lie outside them. Where there is land, the nearest ones within 20 km count. */
+async function ashore(hits, lng, lat) {
+  if (hits.country && hits.state || !['town', 'district', 'hood', 'state'].some(id => hits[id])) return;
+  for (const id of ['country', 'state']) {
+    const key = BY[id]?.keys[0], of = norm(id === 'state' ? hits.country?.props.name : hits.state?.props.country || hits.district?.props.country);
+    if (hits[id] || !key || (id === 'state' && !of)) continue;
+    const z = (await head(key)).maxZoom, n = 2 ** z, t = MVT.tileAt(lng, lat, z), far = 20 * n / (40075 * Math.max(0.05, Math.cos(lat * Math.PI / 180)));   // 20 km, in tiles
+    let best = null;
+    for (const [dx, dy] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {   // the tile of the spot, and those whose edge is near enough
+      const gap = Math.hypot(dx < 0 ? t.fx : dx && 1 - t.fx, dy < 0 ? t.fy : dy && 1 - t.fy);
+      if (gap > Math.min(far, best?.d ?? 1)) continue;
+      const r = await PM[key].getZxy(z, (t.x + dx + n) % n, t.y + dy), D = r?.data && MVT.decode(r.data, id, 3, p => !of || norm(id === 'state' ? p.country : p.name) === of);
+      for (const f of D ? MVT.linesNear(D, { fx: t.fx - dx, fy: t.fy - dy }, far * D.extent) : []) if (!best || f.d / D.extent < best.d) best = { id: f.id, props: f.props, d: f.d / D.extent };
+    }
+    if (best) hits[id] = { id: best.id, props: best.props, key };
+  }
 }
 
 async function showHere(ll, opts = {}) {
@@ -1380,7 +1402,7 @@ async function showHere(ll, opts = {}) {
   if (post) hits.postal = { id: post.id, key: post.key, lng: post.lng, lat: post.lat, props: { ...post.props, km: post.d } };
   if (opts.mine && hits.country) store.set('country', { iso2: hits.country.props.iso2, name: hits.country.props.name });   // for SOS
   if (my !== sheetSeq) return;
-  const top = LEVELS.find(id => hits[id]);
+  const top = topOf(hits);
   const early = await within(envP, 300);   // usually ready by now: then a warning can lead the sheet without moving anything later
   if (my !== sheetSeq) return;
   here = { ll, hits, land: !!top, elev: undefined, poi: opts.poi || null, river: opts.river || null, building: opts.building || early?.building || null, env: early || undefined, warnTop: !!early,
@@ -1411,17 +1433,25 @@ async function showHere(ll, opts = {}) {
 }
 
 // rows shown for a spot: sea zones only when the spot is not on land (the zones' coastal edges are approximate)
-const shownRows = h => ROWS.filter(id => h.hits[id] && !(id === 'sea' && h.land));
+const borough = (h, n) => /^(london|royal) borough of /i.test(n) && ['town', 'district', 'state'].some(k => norm(h.hits[k]?.props.name) === norm(n.replace(/^(london|royal) borough of /i, '')));   // has a row already
+// the district layer's area is the same as the town's (d: 1, pipeline/world.py) or as the whole state (pipeline/build.py)
+const twice = h => h.hits.district?.props.country && ((h.hits.state && h.hits.district.props.d) || [h.hits.town, ...(h.hits.town?.rest || [])].some(t => t?.props.d === 1));
+const topOf = hits => LEVELS.find(id => hits[id] && !(id === 'district' && twice({ hits })));   // the smallest area with a row: it names the spot
+const shownRows = h => ROWS.filter(id => h.hits[id] && !(id === 'sea' && h.land) && !(id === 'hood' && borough(h, h.hits.hood.props.name)) && !(id === 'district' && twice(h)));
 
 function chainText(id, p) {
   const up = k => { const n = here?.hits[k]?.props.name; return n && norm(n) !== norm(p.name) ? n : ''; };   // a town's tile doesn't repeat where it is: the other borders say it
-  const parts = { village: [p.taluk, p.district, p.state], panchayat: [p.taluk, p.district, p.state], town: [up('district'), up('state'), up('country')], taluk: [p.district, p.state], district: [p.country ? up('state') : p.state, p.country], state: [p.country] }[id] || [];
-  const words = { village: 'Village', panchayat: 'Gram panchayat', town: p.t || 'Town', taluk: 'Taluk / tehsil', district: p.country ? 'District or county' : 'District', state: p.t || 'State', country: 'Country' };
-  return [words[id] || BY[id]?.label, parts.filter(Boolean).join(', ')].filter(Boolean).join(' in ');
+  const within = here?.hits.state?.props.within || '';   // Normandie; Greater London, England
+  const parts = { village: [p.taluk, p.district, p.state], panchayat: [p.taluk, p.district, p.state], town: [p.d ? '' : up('district'), up('state'), within, up('country')], taluk: [p.district, p.state],   // d: as large as the district or larger
+    district: [p.within, p.country ? up('state') : p.state, p.country ? within : '', p.country], state: [p.within, p.country], country: [p.within] }[id] || [];
+  const words = { village: 'Village', panchayat: 'Gram panchayat', town: p.t || 'Town', taluk: 'Taluk / tehsil', district: p.t || (p.country ? 'District or county' : 'District'), state: p.t || 'State', country: p.t || 'Country' };
+  const had = new Set(), names = parts.join(', ').split(', ').filter(x => x && !had.has(norm(x)) && had.add(norm(x)));   // New York, New York, United States: once is enough
+  return [words[id] || BY[id]?.label, names.join(', ')].filter(Boolean).join(id === 'country' ? ' of ' : ' in ');
 }
 
+const abroad = key => { const [id, part] = key.split('--'); return id === 'district' ? part === 'world' : !!part && id in ABROAD; };   // a file of other countries: their outlines are in the tiles only
 const called = (id, part) => (part && ABROAD[id]) || AREA[id] || BY[id]?.label || '';   // part: a file of other countries
-const rowName = (id, p) => ({ sea: 'Sea zone', postal: 'Postal code', district: p.country ? 'District / county' : 'District', state: p.t || 'State', town: p.t || 'Town or municipality' }[id] || p.kind || called(id));
+const rowName = (id, p) => ({ sea: 'Sea zone', postal: 'Postal code', district: p.t || (p.country ? 'District / county' : 'District'), state: p.t || 'State', town: p.t || 'Town or municipality', country: p.t || 'Country' }[id] || p.kind || called(id));
 function rowHTML(id, h) {
   if (id === 'town' && h.rest?.length) {   // what the town lies in: a municipality, a county that the district layer lacks. One row each, a name only once
     const had = new Set(['district', 'state'].map(k => norm(here?.hits[k]?.props.name)));
@@ -1436,8 +1466,12 @@ function rowHTML(id, h) {
   if (id === 'ac' && p.pc) extra.push(`Lok Sabha: ${p.pc}`);
   if (id === 'pin' && p.office) extra.push(p.office);
   if (id === 'zip' && /^United States/.test(p.country)) extra.push('Area as drawn for the 2020 census; ZIP codes have changed in places since');
+  if (['state', 'district'].includes(id) && p.within) extra.push(`In ${p.within}`);
+  if (id === 'state' && /^[A-Z]{2}-[A-Z0-9]{1,3}$/.test(p.code)) extra.push(`ISO code ${p.code}`);
+  if (id === 'district' && p.y) extra.push(`As drawn for ${p.y}: some borders have changed since`);
+  if (id === 'country' && p.within) extra.push(`${{ 'Associated state': 'In free association with', 'Leased area': 'In' }[p.t] || 'Of'} ${p.within}`);
   if (id === 'town' && p.pop) extra.push(`About ${Number(p.pop).toLocaleString(NUM)} people`);
-  if (id === 'ac' && h.more?.length) extra.push(h.more.join(', '));
+  if (['ac', 'school'].includes(id) && h.more?.length) extra.push(h.more.join(', '));
   if (id === 'pc' && p.seats) extra.push(`${p.seats} seats`);
   if (id === 'postal') {
     extra.push([p.place, p.region].filter(Boolean).join(', '));
@@ -1445,7 +1479,7 @@ function rowHTML(id, h) {
     if (['CA', 'NL', 'GB', 'IE', 'MT', 'CL', 'AR', 'BR', 'CN'].includes(p.cc)) extra.push('only the first part of the code');
   }
   if (id === 'ward' && p.city) extra.push(p.city);
-  if (id === 'hood') extra.push([p.alt, [...new Set([...(h.more || []), p.city])].filter(x => x && x !== p.name).join(', ')].filter(Boolean).join(' · '));
+  if (id === 'hood') extra.push([p.alt, [...new Set([...(h.more || []), p.city])].filter(x => x && x !== p.name && !(here && borough(here, x))).join(', ')].filter(Boolean).join(' · '));
   if (p.note) extra.push(p.note);
   if (id === 'country') extra.push('Tap for its capital, currency, languages and more');
   return `<div class="row"><span class="k"><i style="background:${L.color}"></i>${esc(rowName(id, p))}</span>
@@ -1473,7 +1507,7 @@ const EU = new Set('AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL 
 const euLand = (iso2 = '') => (EU.has(iso2) ? `https://e-justice.europa.eu/topics/registers-business-insolvency-land/land-registers-eu-countries/${iso2 === 'GR' ? 'el' : iso2.toLowerCase()}_en` : '');
 function renderHere() {
   const { ll, hits } = here;
-  const top = LEVELS.find(id => hits[id]);
+  const top = topOf(hits);
   const inKA = /karnataka/i.test(hits.state?.props.name || '');
   const saved = isSaved(ll), land = isIndia(hits) ? landRecords(hits.state?.props.name) : null;
   const where = top ? chainText(top, hits[top].props)
@@ -1491,7 +1525,7 @@ function renderHere() {
       <button data-act="share">${ICON.share}Share</button></div>
     ${here.warnTop ? warnHTML() : ''}
     ${here.poi ? `<div class="rows">${poiHTML(here.poi)}</div>` : ''}${here.poi || here.river ? `${about}<div id="planBox"></div>` : ''}
-    <div class="rows">${relief() ? elev : ''}${shownRows(here).map(id => rowHTML(id, hits[id])).join('')}${relief() ? '' : elev}<div id="nowRow">${nowHTML()}</div><div id="parkRow">${parkHTML()}</div></div>
+    <div class="rows">${relief() ? elev : ''}${shownRows(here).map(id => rowHTML(id, hits[id])).join('')}${relief() ? '' : elev}<div id="nowRow">${nowHTML()}</div><div id="quakeRow">${here.quake || ''}</div><div id="parkRow">${parkHTML()}</div></div>
     ${here.poi || here.river ? '' : `${about}<div id="planBox"></div>`}
     <div id="warnBox">${here.warnTop ? '' : warnHTML()}</div>
     ${codesHTML(ll, isIndia(hits))}
@@ -1517,6 +1551,7 @@ async function aboutArea(my, id, key, fid, name, c) {
   const own = hits[id]?.id === fid ? hits[id].props : null, h = { ll: { lng: c[0], lat: c[1] }, hits: own ? hits : {}, title: name, land: true };   // the middle of a bent area may lie outside it
   h.subjects = [{ name, kind: own ? rowName(id, own) : called(id, key.split('--')[1]), q: ABOUT.qid(own?.wd) }, ...subjects(h).filter(x => norm(x.name) !== norm(name) && LEVELS.indexOf(x.id) > LEVELS.indexOf(id))];
   here = h;
+  if (own && ['town', 'district', 'state'].includes(id) && $('#sheetBody .sh-sub')) $('#sheetBody .sh-sub').textContent = chainText(id, own);   // the tile knows more: County in Illinois, United States
   watchAbout(my); if ($('#nowRow')) { $('#nowRow').innerHTML = nowHTML(); fillNow(my); }
 }
 let lastRow = null;   // the search result in the sheet, for its Directions button
@@ -1529,7 +1564,7 @@ async function openFeature(id, fid, row, opts = {}) {
   select(key, fid); setPin(null);
   lastRow = row ? { ...row, l: id } : null;
   let f = null;
-  if (L.export) { try { f = await getJSON(`shapes/${id}/${fid}.json?v=${V}`); } catch { /* no shape file */ } }
+  if (L.export && !abroad(key)) { try { f = await getJSON(`shapes/${id}/${fid}.json?v=${V}`); } catch { /* no shape file */ } }
   if (my !== sheetSeq) return;
   const name = f?.properties.name || row?.d || row?.n || '';
   const parents = row?.p || (f ? [f.properties.district, f.properties.state].filter(Boolean).join(', ') : '');
@@ -1545,7 +1580,7 @@ async function openFeature(id, fid, row, opts = {}) {
   setHash({ sel: `${key}:${fid}`, n: name || null, at: null, poi: null });
   openSheet(`
     <h2 class="sh-title">${esc(name)}</h2>
-    <div class="sh-sub">${esc(called(id, key.split('--')[1]))}${parents ? ' in ' + esc(parents) : ''}</div>
+    <div class="sh-sub">${esc(row ? kindOf({ ...row, l: id }) : called(id, key.split('--')[1]))}${parents ? ' in ' + esc(parents) : ''}</div>
     <div class="actions main">
       ${lastRow?.b || lastRow?.c || bbox ? `<button class="primary" data-act="dir-sel">${ICON.go}Directions</button>` : ''}
       <button data-act="share-sel">${ICON.share}Share</button>
@@ -1691,7 +1726,7 @@ async function search(text) {
   if (part) out.push(...(await shard(shardKey(norm(part)))).filter(r => r.l === 'zip' && BY.zip && norm(r.n) === norm(part)));
   // Ranking: how well the name matches plus how big the place is, so a district that sounds like the query (Tumkur:
   // Tumakuru) comes before a village that matches it exactly, and a code typed exactly (BLR, SBC) comes first.
-  //   match: exact 0; starts with the query, or the whole name sounds the same 1.5; starts the way the query sounds 3
+  //   match: exact 0; starts with the query, or the whole name sounds the same 1.5; starts the way the query sounds, or another name of a city sounds the same 3
   //   level: district or bigger 0, taluk 1, other areas (constituencies, PIN areas, police limits, wards) 2, village, neighbourhood or place 3.5
   // For a station or airport, an exact alternate name counts as exact only if it is a code: an old name or a keyword such
   // as the city it serves ("Bengaluru" for HAL Airport) must not push the districts down.
@@ -1702,7 +1737,7 @@ async function search(text) {
   const level = r => (r.l === 'spot' || r.l === 'town' ? SPOTS[r.i] ?? 3.5 : place(r) ? 3.5 : r.l === 'district' && r.i ? 2.5 : LEVEL[r.l] ?? 2);   // districts outside India (i: 1): 48,000 of them must not bury India's places
   // other scripts: norm() drops vowel signs, so मूल and माली look the same; the name spelt as typed comes first
   const typed = first.trim().normalize('NFC'), vowels = r => (LATIN.test(nq) || r.n.normalize('NFC').startsWith(typed) ? 0 : 1);
-  const match = r => (r._sound ? (r._sound === 1 ? 1.5 : 3) : r._n === nq && !(r.d && place(r) && !code(r)) ? 0 : 1.5);
+  const match = r => (r._sound ? (r._sound === 1 && !(r.d && !r.a && ['spot', 'town'].includes(r.l)) ? 1.5 : 3) : r._n === nq && !(r.d && place(r) && !code(r)) ? 0 : 1.5);
   const score = r => (r.l === 'country' && !r._sound && r._n === nq ? -2 : !r._sound && r._n === nq && code(r) ? -1 : match(r) + level(r) + 4 * vowels(r));
   out.sort((a, b) => score(a) - score(b) || !!a._sound - !!b._sound || order[a.l] - order[b.l] || (a.i ?? 0) - (b.i ?? 0)
     || a.n.length - b.n.length || far(a) - far(b) || a.n.localeCompare(b.n));
@@ -1729,7 +1764,8 @@ function oncePerPlace(rows) {   // Berlin is a state, a district and a town with
     had.push(r); return true;
   });
 }
-const tagOf = r => (r.l === 'spot' ? { label: KIND[r.k]?.[0] || 'Place', color: KIND[r.k]?.[3] || '#334155' } : r.l === '_osm' ? { label: osmKind(r.poi.props), color: OSM.color } : BY[r.l] ? { label: called(r.l, r.v), color: BY[r.l].color } : SPOT);
+const kindOf = r => (r.l === 'town' && r.i <= 1 ? 'City' : called(r.l, r.v));   // i: 0 = a million people, 1 = 100,000
+const tagOf = r => (r.l === 'spot' ? { label: KIND[r.k]?.[0] || 'Place', color: KIND[r.k]?.[3] || '#334155' } : r.l === '_osm' ? { label: osmKind(r.poi.props), color: OSM.color } : BY[r.l] ? { label: kindOf(r), color: BY[r.l].color } : SPOT);
 function setupSearch() {
   const input = $('#q'), ul = $('#results');
   let list = [], cur = -1, timer, seq = 0;
@@ -1804,7 +1840,7 @@ function helpMessage(ll, acc, hits, env) {   // plain characters only, so an SMS
   const at = `${ll.lat.toFixed(5)},${ll.lng.toFixed(5)}`;
   return ['I need help. I am here:', `${c.dec} (accuracy about ${Math.round(acc)} m)`, c.plus && `Plus Code: ${c.plus}`,
     isIndia(hits) && c.digipin && `DIGIPIN: ${c.digipin}`, place && `Place: ${place}`,
-    hits.police && `Police station limits: ${hits.police.props.name}`,
+    hits.police && `${rowName('police', hits.police.props)}: ${hits.police.props.name}`,
     env?.parks?.length && `Inside: ${env.parks.map(p => p.name || parkKind(p.cls)).join(', ')}`,
     `Map: ${location.origin}${location.pathname}#map=16/${at.replace(',', '/')}&at=${at}`].filter(Boolean).join('\n');
 }
@@ -2808,7 +2844,7 @@ function subjects(h) {   // what an article can be about: the place itself, then
     const wiki = /^https?:\/\/([a-z-]+)\.(?:m\.)?wikipedia\.org\/wiki\/([^?#]+)/.exec(p.wiki || ''), title = wiki && unescaped(wiki[2]).replace(/_/g, ' ');
     if (!(h.poi.layer === 'osm' && (!p.name || PLAIN.test(p.class || '') || PLAIN.test(p.subclass || '')))) add(p.name, poiKind(h.poi), { q: p.q || p.wd, title: title || p.title, lang: wiki?.[1] || p.lang, place: true });
   } else if (h.river) add(h.river, 'River', { place: true });
-  const top = LEVELS.find(id => h.hits[id]), area = id => { const x = h.hits[id]; for (const a of x ? [x.props, ...(x.rest || []).map(r => r.props)] : []) add(a.name, rowName(id, a), { q: a.wd, id }); };
+  const top = topOf(h.hits), area = id => { const x = h.hits[id]; for (const a of x ? [x.props, ...(x.rest || []).map(r => r.props)] : []) add(a.name, rowName(id, a), { q: a.wd, id }); };
   if (top && top !== 'country') area(top);
   if (ABOUT.qid(h.hits.hood?.props.wd)) area('hood');
   ['town', 'taluk', 'district', 'state'].forEach(area);
@@ -2855,7 +2891,7 @@ function watchAbout(my) {   // asked only when it is about to come into view: mo
   aboutSeen?.disconnect();
   const box = $('#aboutBox'), h = here;
   if (!box || !lookUp() || h.about) return;
-  const go = () => setTimeout(() => { if (my === sheetSeq && here === h) fillAbout(my); }, 250);   // not for a tap that is followed by another
+  const go = () => setTimeout(() => { if (my === sheetSeq && here === h) { fillAbout(my); if ($('#quakeRow')) fillQuakes(my); } }, 250);   // not for a tap that is followed by another
   if (h.poi || !('IntersectionObserver' in window)) return go();
   aboutSeen = new IntersectionObserver(l => { if (l.some(x => x.isIntersecting)) { aboutSeen.disconnect(); go(); } }, { root: $('#sheetBody'), rootMargin: '0px 0px 160px 0px' });
   aboutSeen.observe(box);
@@ -2866,7 +2902,7 @@ function nowText(w, us, diff = true) {   // [main line, small line]; diff: with 
   const wind = w.wind && (w.wave || w.wind.v >= 25 || w.wind.gust >= 50) ? `wind ${fast(w.wind.v)} from the ${w.wind.from}${w.wind.gust >= w.wind.v + 10 ? `, gusts ${fast(w.wind.gust)}` : ''}` : '';   // on land only a strong one
   const waves = w.wave ? [`waves about ${w.wave.h.toFixed(1)} m${w.wave.every ? `, one every ${Math.round(w.wave.every)} s` : ''}`, wind, w.wave.water != null ? `water ${Math.round(w.wave.water)} °C` : '', 'not for navigation'] : [wind];
   return [[t?.text, `${degrees(w.temp, us)}${w.sky ? `, ${w.sky}` : ''}`].filter(Boolean).join(' · '),
-    [...waves, diff && t?.diff, `today ${w.lo} to ${degrees(w.hi, us)}`, w.rain != null ? `chance of rain ${w.rain}%` : '', w.rise && w.set && w.rise !== w.set ? `sun ${w.rise} to ${w.set}` : '', w.aqi != null ? `air quality ${w.aqi}, ${w.air} (US scale)` : ''].filter(Boolean).join(' · ').replace(/^./, c => c.toUpperCase())];
+    [...waves, diff && t?.diff, `today ${w.lo} to ${degrees(w.hi, us)}`, w.rain != null ? `chance of rain ${w.rain}%` : '', w.rise && w.set && w.rise !== w.set ? `sun ${w.rise} to ${w.set}` : '', w.uv >= 6 ? `strong sun: UV index ${w.uv}${w.uv >= 11 ? ', extreme' : w.uv >= 8 ? ', very high' : ''}` : '', w.aqi != null ? `air quality ${w.aqi}, ${w.air} (US scale)` : ''].filter(Boolean).join(' · ').replace(/^./, c => c.toUpperCase())];
 }
 function nowHTML() {
   if (!lookUp() || here?.now === null) return '';
@@ -2877,6 +2913,12 @@ function nowHTML() {
 function weekHTML(w, us) {   // the next six days; degrees as people there count them
   const deg = c => (us ? Math.round(c * 1.8 + 32) : c), name = (d, style) => new Date(`${d}T12:00Z`).toLocaleDateString('en-GB', { weekday: style, timeZone: 'UTC' });
   return w.days?.length ? `<ul class="week" aria-label="The next days">${w.days.map(x => `<li><b>${name(x.day, 'short')}</b><i role="img" aria-label="${esc(x.sky)}">${x.icon}</i><span>${deg(x.hi)}°<small> ${deg(x.lo)}°</small></span><small>${x.rain == null ? '' : `${esc(x.rain)}%`}</small></li>`).join('')}</ul>` : '';
+}
+async function fillQuakes(my) {
+  const h = here, q = await ABOUT.quakes(h.ll).catch(() => null), box = my === sheetSeq && here === h && $('#quakeRow');
+  if (!box || !q) return;
+  const date = new Date(`${q.day}T12:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  box.innerHTML = h.quake = htmlRow('#b45309', 'Earthquakes', out(q.url || 'https://earthquake.usgs.gov/', `Magnitude ${q.mag.toFixed(1)} on ${date}`), `${q.place} · ${q.n === 1 ? 'the only one' : `the strongest of ${q.more ? `${q.n} or more` : q.n}`} of magnitude 4 and above within 100 km in twelve months (US Geological Survey)`);
 }
 function fillNow(my) {
   const h = here;
@@ -2909,7 +2951,7 @@ function countryHTML(c) {
   const row = (k, v, small = '') => (v ? htmlRow('#334155', k, v, small) : ''), num = n => Number(n).toLocaleString(NUM);
   const pop = c.pop ? (c.pop >= 1e7 ? `${(c.pop / 1e6).toFixed(0)} million` : c.pop >= 1e6 ? `${(c.pop / 1e6).toFixed(1)} million` : num(c.pop)) : '';
   return `<div class="rows">${row('Capital', esc(c.cap))}${row('Population', pop, c.py ? `Estimate for ${c.py}` : '')}${row('Area', c.area ? `${num(c.area)} km²` : '')}${row('Region', esc([c.s, c.r].filter((x, i, a) => x && a.indexOf(x) === i).join(', ')))}
-    ${row('Languages', esc(c.lang.join(', ')))}${row('Currency', esc(c.cur.join(', ')))}${row('Calling code', esc(c.tel))}${row('Official name', esc(c.o))}
+    ${row('Languages', esc(c.lang.join(', ')))}${row('Currency', esc(c.cur.join(', ')))}${row('Calling code', esc(c.tel))}${row('Country codes', `${esc(c.c)}, ${esc(c.a)}`, 'ISO 3166, as forms ask for them')}${row('Official name', esc(c.o))}
     ${row('Neighbours', c.nb.length ? `<span class="nbs">${c.nb.map(a => `<button data-country="${esc(a)}">${esc(ctryName(a))}</button>`).join('')}</span>` : c.sea ? 'None by land' : '')}</div>
     ${lookUp() ? '<div id="aboutBox"><div class="hold"></div></div>' : ''}<div id="sightBox"></div><div id="factBox"></div>
     <div class="actions"><button data-act="countries">${ICON.flag}All countries and quiz</button></div>`;
@@ -2954,7 +2996,7 @@ function factsHTML(c, f, live) {   // live: {now, lead} as they arrive
   const part = (title, rows) => (rows.some(Boolean) ? `<h3 class="sh-h">${title}</h3><div class="rows facts">${rows.join('')}</div>` : '');
   const t = f.tz ? window.ABOUT?.clock(f.tz) : null, w = live.now, us = c.c === 'US', big = n => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} million` : Number(n).toLocaleString(NUM));
   return part(`In ${esc(c.cap || c.n)} now`, [row('Local time', t?.text, [t?.diff, f.tzn ? `the country has ${f.tzn} time zones` : ''].filter(Boolean).join(' · ').replace(/^./, x => x.toUpperCase()), '#0284c7'), w ? row('Weather', `${degrees(w.temp, us)}${w.sky ? `, ${w.sky}` : ''}`, nowText(w, us, false)[1], '#0284c7') + weekHTML(w, us) : ''])
-    + part('Good to know', [row('Traffic', f.side ? `Drives on the ${f.side}` : ''), row('Emergency', live.sos), row('Electricity', live.power?.[1] ? `${live.power[1]} volts` : '', live.power?.[0] ? `Plug type${live.power[0].length > 1 ? 's' : ''} ${[...live.power[0]].map(t => `${t} (${PLUG[t]})`).join(', ')}` : ''), live.free ? htmlRow('#334155', 'Public holidays', live.free.map(esc).join('<br>'), 'For the whole country; regions may have more') : '', row('Exchange rate', ...(live.rate || [''])), row('National day', f.hol), row('Internet', f.tld, f.net ? `${f.net[0]} of the people are online (${f.net[1]})` : ''), row('World Heritage', f.whs ? `${f.whs} site${f.whs === 1 ? '' : 's'}` : '')])
+    + part('Good to know', [row('Traffic', f.side ? `Drives on the ${f.side}` : ''), row('Emergency', live.sos), row('Electricity', live.power?.[1] ? `${live.power[1]} volts` : '', live.power?.[0] ? `Plug type${live.power[0].length > 1 ? 's' : ''} ${[...live.power[0]].map(t => `${t} (${PLUG[t]})`).join(', ')}` : ''), live.free ? htmlRow('#334155', 'Public holidays', live.free.map(esc).join('<br>'), 'For the whole country; regions may have more') : '', row('Exchange rate', ...(live.rate || [''])), live.visa || '', live.advice || '', row('National day', f.hol), row('Internet', f.tld, f.net ? `${f.net[0]} of the people are online (${f.net[1]})` : ''), row('World Heritage', f.whs ? `${f.whs} site${f.whs === 1 ? '' : 's'}` : '')])
     + part('Government', [row('Head of state', live.lead?.head), row('Head of government', live.lead?.gov), live.lead?.site ? htmlRow('#334155', 'Official website', out(live.lead.site, live.lead.site.replace(/^https?:\/\/(www\.)?|\/$/g, '').slice(0, 48))) : '', row('System', f.gov), row('Parliament', f.leg), row('Divided into', f.adm), row('Voting', f.vote), row('Independence', f.ind)])
     + part('Land and climate', [row('Climate', f.cli), row('Land', f.ter), row('Highest point', f.hi), row('Lowest point', f.lo), row('Coast', f.coast), fig('Forest', f.forest, ' of the land'), row('Natural hazards', f.haz)])
     + part('People', [row('Largest cities', f.cities?.map(([n, x]) => `${n} ${big(x)}`).join(', '), f.cities ? 'With their suburbs, 2023' : ''), fig('Live in cities', f.urb), fig('Life expectancy', f.life, ' years'), fig('Median age', f.med, ' years'), fig('Can read and write', f.lit), row('Religions', f.rel)])
@@ -2963,10 +3005,13 @@ function factsHTML(c, f, live) {   // live: {now, lead} as they arrive
     + `<p class="note">Facts: CIA World Factbook, last edition (January 2026)${live.lead ? `; heads of state and government: ${out(`https://www.wikidata.org/wiki/Q${f.q}`, 'Wikidata')}` : ''}${w ? `; weather: ${out('https://open-meteo.com/', 'Open-Meteo.com')}` : ''}. GDP per person is in US dollars, adjusted for local prices.</p>`;
 }
 async function fillFacts(c, my) {
-  const [all, em, volts, free, money] = await Promise.all([countryFacts(), emergencyNumbers().catch(() => null), ...['power', 'holidays', 'rates'].map(daily)]), f = all[c.c];
+  const [all, em, volts, free, money, trips] = await Promise.all([countryFacts(), emergencyNumbers().catch(() => null), ...['power', 'holidays', 'rates', 'advice'].map(daily)]), f = all[c.c];
   if (my !== sheetSeq || !$('#factBox')) return;
   if (!f) return void $('#aboutBox')?.remove();
   const nums = em?.numbers?.[c.c], live = { power: volts?.[c.c], free: nextHolidays(free?.[c.c], f.tz), rate: rateText(c, money, all), sos: [...new Set(nums || [])].slice(0, 4).map(n => `${n}${em.labels?.[c.c]?.[n] ? ` ${em.labels[c.c][n].toLowerCase()}` : ''}`).join(', ') };
+  const who = homeCode(all) !== c.c && ctryList.find(x => x.c === home)?.dm, [slug, day] = trips?.[c.c] || [];
+  if (who) live.visa = htmlRow('#334155', 'Visa', out(`https://en.wikipedia.org/wiki/Special:Search?go=Go&search=${encodeURIComponent(`Visa requirements for ${who} citizens`)}`, `Rules for ${who} citizens`), 'A list on Wikipedia: ask the embassy before you book');
+  if (slug) live.advice = htmlRow('#334155', 'Travel advice', out(`https://www.gov.uk/foreign-travel-advice/${encodeURIComponent(slug)}`, 'Safety, papers and local laws'), `From the British government${day ? `, last changed on ${shortDate(day)} ${day.slice(0, 4)}` : ''}`);
   const draw = () => { const b = my === sheetSeq && $('#factBox'); if (b) b.innerHTML = factsHTML(c, f, live); };
   draw();
   fillSights(my, c.c, '', c.n);
@@ -3097,7 +3142,7 @@ async function endFor(r) {
   const name = parent && parent !== short ? `${short}, ${parent}` : short;
   const b = r.b, mid = r.c || [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
   if (Math.abs(mid[0]) > 180 || Math.abs(mid[1]) > 90 || (b && b[2] - b[0] > 180)) return null;   // also a country on both sides of 180°: its "middle" is elsewhere
-  if (r.c) return { name, ll: { lng: r.c[0], lat: r.c[1] } };
+  if (r.c && !(r.b && ['state', 'district', 'taluk'].includes(r.l))) return { name, ll: { lng: r.c[0], lat: r.c[1] } };
   if (['district', 'taluk'].includes(r.l) && !(r.l === 'district' && r.i)) {   // i: 1 = districts outside India
     const bare = n => norm(String(n).replace(/\(.*?\)|\*/g, '')), wants = [short, ...(r.o || [])].map(bare);   // o: older names (Mysore), which village lists still use
     const rows = (await Promise.all([...new Set(wants.map(shardKey))].map(k => shard(k).catch(() => [])))).flat();
@@ -3148,7 +3193,7 @@ function setupDir() {
     if (res === null) { list = start(); cur = -1; return render(); }
     // things that can be a destination: not a constituency, police limit or sea zone; one row per place name and area
     const seen = new Set();
-    const found = res.filter(r => !['sea', 'ac', 'pc', 'police', 'panchayat'].includes(r.l) && (r.spot || r.b || r.c) && !seen.has(`${r.n}|${r.p}|${r.l}`) && seen.add(`${r.n}|${r.p}|${r.l}`)).slice(0, 12);
+    const found = res.filter(r => !['sea', 'ac', 'pc', 'police', 'school', 'panchayat'].includes(r.l) && (r.spot || r.b || r.c) && !seen.has(`${r.n}|${r.p}|${r.l}`) && seen.add(`${r.n}|${r.p}|${r.l}`)).slice(0, 12);
     if (best && found.length) return pick(found[0], k);
     list = found; cur = -1;
     render();
@@ -3392,8 +3437,8 @@ function aboutPanel() {
       <li>Road warnings, protected areas and building heights: OpenStreetMap contributors, via OpenFreeMap</li>
       <li>Directions: OSRM route server run by FOSSGIS e.V., © OpenStreetMap contributors</li>
       <li>Articles and pictures: Wikipedia (CC BY-SA 4.0) and Wikimedia Commons; facts about places: Wikidata (CC0)</li>
-      <li>Weather, air quality and local time: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)</li>
-      <li>Country facts: mledoze/countries (ODbL); CIA World Factbook, last edition of January 2026 (public domain); population estimates: Natural Earth; plugs and voltage: Wikidata (CC0); public holidays: the Python package “holidays” (MIT); exchange rates: fawazahmed0/exchange-api (CC0)</li>
+      <li>Weather, air quality and local time: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0); earthquakes: US Geological Survey (public domain)</li>
+      <li>Country facts: mledoze/countries (ODbL); CIA World Factbook, last edition of January 2026 (public domain); plugs and voltage: Wikidata (CC0); travel advice pages: GOV.UK (OGL v3.0); public holidays: the Python package “holidays” (MIT); exchange rates: fawazahmed0/exchange-api (CC0)</li>
       <li>Emergency numbers: Google libphonenumber (Apache 2.0)</li>
       <li>Borders in the past: OpenHistoricalMap contributors (public domain, CC0)</li>
       <li>Location codes: Plus Codes (Open Location Code, Apache 2.0); DIGIPIN, India Post (Apache 2.0)</li></ul>
@@ -3433,7 +3478,7 @@ function toggleSave() {
   const i = list.findIndex(s => Math.abs(s.lat - ll.lat) < 1e-5 && Math.abs(s.lng - ll.lng) < 1e-5);
   if (i >= 0) { list.splice(i, 1); toast('Removed from saved'); }
   else {
-    const top = LEVELS.find(id => hits[id]);
+    const top = topOf(hits);
     list.unshift({ name: here.title, sub: top ? chainText(top, hits[top].props) : '', lat: ll.lat, lng: ll.lng, t: Date.now() });
     toast('Saved on this device');
   }
