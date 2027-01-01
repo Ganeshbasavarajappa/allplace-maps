@@ -88,7 +88,7 @@ async def cards(b, site, out, notes):
     await ctx.close()
 
 
-async def links(b, notes):
+async def links(b, site, notes):
     """Do the official pages that the app links to (and those waiting in config/links.json) still answer, and under which title?"""
     js = (ROOT / "web/app.js").read_text(encoding="utf-8"); land = js[js.index("const LAND = {"):js.index("function landRecords")]
     eu = re.search(r"const EU = new Set\('([A-Z ]+)'", js)[1].split()
@@ -103,7 +103,15 @@ async def links(b, notes):
                 return f"{r.status} {u}{' -> ' + r.url if r.url.rstrip('/') != u.rstrip('/') else ''} | {' '.join(t[1].split())[:110] if t else '(no title)'}"
             except Exception as e:
                 return f"FAILED {u} | {str(e).splitlines()[0][:140]}"
-    notes.append("\nlinks to official pages\n" + "\n".join(await asyncio.gather(*(ask(u) for u in dict.fromkeys(want))))); await ctx.close()
+    notes.append("\nlinks to official pages\n" + "\n".join(await asyncio.gather(*(ask(u) for u in dict.fromkeys(want)))))
+    # address search: may a web page ask these, and what do they answer? One question each
+    for u in ("https://photon.komoot.io/api/?q=221b+baker+street&limit=2&lang=en&lat=51.5&lon=-0.1", "https://nominatim.openstreetmap.org/search?q=221b+baker+street+london&format=jsonv2&addressdetails=1&limit=2&accept-language=en"):
+        try:
+            r = await ctx.request.get(u, timeout=40000, headers={"Origin": site.rstrip("/").rsplit("/", 1)[0], "Referer": site})
+            notes.append(f"address search {u}: {r.status}, allowed for {r.headers.get('access-control-allow-origin')!r}: {(await r.text())[:900]}")
+        except Exception as e:
+            notes.append(f"address search {u}: FAILED {str(e).splitlines()[0][:200]}")
+    await ctx.close()
 
 
 async def main(site, out):
@@ -111,7 +119,7 @@ async def main(site, out):
     async with async_playwright() as p:
         b = await p.chromium.launch(args=["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
         await cards(b, site, out, notes)
-        try: await links(b, notes)
+        try: await links(b, site, notes)
         except Exception as e: notes.append(f"links: FAILED {type(e).__name__}: {e}")
         for name, at, views, roads in PLACES:
             ctx = await b.new_context(viewport={"width": 400, "height": 860}, has_touch=True, is_mobile=True, device_scale_factor=1)
