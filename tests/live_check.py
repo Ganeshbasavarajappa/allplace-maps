@@ -28,6 +28,12 @@ TAPS = {"kyoto": "35.0116,135.7681", "london": "51.5308,-0.1238", "new-york": "4
         "addis-ababa": "9.03,38.74", "edinburgh": "55.9533,-3.1883", "milan": "45.4642,9.19", "madrid": "40.4168,-3.7038", "noumea": "-22.2735,166.4481"}
 SEARCHES = ["eiffel tower", "machu picchu", "taj mahal", "kilimanjaro", "statue of liberty", "louvre", "serengeti", "sahara", "10115", "90210", "SW1A 1AA", "holborn and st pancras", "springfield", "cologne", "turkey", "tokyo", "münchen", "東京", "नेपाल", "nairobi",
             "sabarimala", "kolar", "japan", "germany", "kenya", "brazil", "karnataka", "bavaria"]
+# spots close to a border, with the country that the card must name: the finer outline decides (whose() in app.js); India's is the Survey of India's
+BORDERS = """Vatican City=41.9022,12.4539 41.9065,12.4536; Italy=41.9010,12.4600 43.9560,12.5100; Monaco=43.7392,7.4283 43.7460,7.4370 43.7314,7.4206; France=43.7440,7.4150 48.5734,7.7521 47.5890,7.5600; San Marino=43.9351,12.4498 43.9700,12.4800;
+Gibraltar=36.1512,-5.3497 36.1100,-5.3450; Spain=36.1660,-5.3480 42.4636,1.9806; Liechtenstein=47.1395,9.5244; Andorra=42.5063,1.5218; Macau=22.1975,113.5408 22.1496,113.5916; Hong Kong=22.3080,113.9185 22.5010,114.1275; China=22.5318,114.1177;
+Germany=47.6603,9.1752 48.5729,7.8150 47.5930,7.6110; Switzerland=47.6450,9.1780 46.2330,6.0557 47.5476,7.5896 46.2381,6.1090; United States=43.0845,-79.0610 31.7619,-106.4850 32.5521,-117.0382; Canada=43.0896,-79.0849; Mexico=31.7300,-106.4850 32.5250,-117.0210;
+Ghana=6.1170,1.1900; Togo=6.1319,1.2255; Congo=-4.2634,15.2832; DR Congo=-4.3317,15.3136; Laos=17.9757,102.6331; Thailand=17.8783,102.7413; Singapore=1.4370,103.7865; Malaysia=1.4655,103.7414; Brazil=-25.5469,-54.5854; Paraguay=-25.5097,-54.6111; Argentina=-25.5991,-54.5734;
+Jordan=29.5320,35.0063; Israel=29.5577,34.9519; India=31.6045,74.5790 35.9208,74.3144 35.0,79.5 27.5861,91.8594 26.7271,88.3953 24.8333,92.7789; Nepal=26.6450,87.9890; Bangladesh=25.1320,92.0170; Pakistan=31.5820,74.3290; Bhutan=26.8580,89.3880"""
 # sights that people everywhere look for, with the country that the first result must name
 FAMOUS = """machu picchu=Peru; nazca lines=Peru; petra=Jordan; masada=Israel; dome of the rock=Israel|Palestine; baalbek=Lebanon; palmyra=Syria; babylon=Iraq; persepolis=Iran; burj khalifa=United Arab; sheikh zayed mosque=United Arab;
 kaaba=Saudi; hegra=Saudi; hagia sophia=Türkiye; pamukkale=Türkiye; ephesus=Türkiye; registan=Uzbekistan; issyk kul=Kyrgyz; mohenjo daro=Pakistan; badshahi mosque=Pakistan; mount everest=Nepal; lumbini=Nepal; swayambhunath=Nepal; paro taktsang=Bhutan;
@@ -42,7 +48,9 @@ table mountain=South Africa; robben island=South Africa; kruger national park=So
 hassan ii mosque=Morocco; volubilis=Morocco; carthage=Tunisia; leptis magna=Libya; timbuktu=Mali; elmina castle=Ghana; zuma rock=Nigeria; great zimbabwe=Zimbabwe; statue of liberty=United States; grand canyon=United States; golden gate bridge=United States;
 yellowstone=United States; niagara falls=Canada|United States; mount rushmore=United States; times square=United States; white house=United States; cn tower=Canada; banff=Canada; chichen itza=Mexico; teotihuacan=Mexico; tikal=Guatemala; panama canal=Panama;
 christ the redeemer=Brazil; iguazu falls=Argentina|Brazil; sugarloaf mountain=Brazil; salar de uyuni=Bolivia; lake titicaca=Bolivia|Peru; galapagos islands=Ecuador; angel falls=Venezuela; perito moreno=Argentina; easter island=Chile; torres del paine=Chile;
-sydney opera house=Australia; uluru=Australia; great barrier reef=Australia; milford sound=New Zealand"""
+sydney opera house=Australia; uluru=Australia; great barrier reef=Australia; milford sound=New Zealand;
+amalfi coast=Italy; cern=Switzerland|France; montmartre=France; museum island=Germany; hoi an=Vietnam; lake district=United Kingdom; stone town=Tanzania; shirakawa=Japan; monticello=United States; trans siberian railway=Russia; karakoram highway=Pakistan|China|India;
+mt everest=Nepal; the hague=Netherlands; saint peter's square=Vatican; venus de milo=France; jantar mantar=India|Delhi|Rajasthan; rani ki vav=Gujarat; sanchi=Madhya Pradesh; kandy=Sri Lanka; bodh gaya=Bihar; sistine chapel=Vatican"""
 CALM = """tilted => new Promise(done => { const t0 = Date.now(); let calm = 0; const look = () => {
     const m = window.__map, ok = m && m.isStyleLoaded() && m.areTilesLoaded() && !m.isMoving() && (!tilted || (m.getLayer('land') && !/Loading/.test(document.querySelector('#legend').textContent)));
     calm = ok ? calm + 1 : 0; calm > 8 ? done(Date.now() - t0) : Date.now() - t0 > 100000 ? done(-1) : setTimeout(look, 500); }; look(); })"""
@@ -92,10 +100,18 @@ async def cards(b, site, out, notes):
         except Exception as e:
             await note(f"tap {name}", f"FAILED {type(e).__name__}: {str(e)[:300]}")
     await pg.goto(f"{site}?live={int(time.time())}#map=3/25/40", timeout=60000); await pg.wait_for_timeout(6000)
+    odd, spots = [], [(nation.strip(), at) for x in BORDERS.split(";") for nation, ats in [x.split("=")] for at in ats.split()]
+    for nation, at in spots:
+        try:
+            await pg.goto(f"{site}?live={int(time.time())}#map=13/{at.replace(',', '/')}&at={at}", timeout=60000); await pg.wait_for_selector("#sheet .rows .row", timeout=40000); await pg.wait_for_timeout(600)
+            t = await text(1500); head = t.split(" | Directions")[0]
+            if f"| {nation} |" not in t.split("Height")[0] or (nation != "India" and nation not in head): odd.append(f"{nation} {at}: {head} … {(re.search(r'(?:Country|Territory)[^|]* [|] [^|]*', t) or ['no country'])[0]}")
+        except Exception as e: odd.append(f"{nation} {at}: {type(e).__name__}")
+    await note("borders", f"{len(spots) - len(odd)} of {len(spots)} spots close to a border are in the right country; not these:\n  " + "\n  ".join(odd))
     odd, names = [], [x.strip().split("=") for x in FAMOUS.split(";")]
     for q, where in names:
         try:
-            await pg.fill("#q", ""); await pg.fill("#q", q); await pg.wait_for_selector("#results li", timeout=20000); await pg.wait_for_timeout(900)
+            await pg.fill("#q", ""); await pg.fill("#q", q); await pg.wait_for_selector("#results li[data-i]", timeout=20000); await pg.wait_for_timeout(900)
             rows = [x.replace("\n", " · ") for x in (await pg.locator("#results li:not(.more)").all_inner_texts())[:3]]
             if not rows or not re.search(where, rows[0]): odd.append(f"{q} (wanted: {where}): {' / '.join(rows) or 'nothing'}")
         except Exception as e: odd.append(f"{q}: {type(e).__name__}")
@@ -150,6 +166,11 @@ async def extras(b, site, out, notes):
     for name, at in (("kyoto", "35.0116,135.7681"), ("agra", "27.1751,78.0421"), ("nairobi", "-1.2864,36.8172"), ("ooty", "11.4102,76.695"), ("a-village-in-france", "43.9119,5.2")): await step(f"climate and photos {name}", lambda: place(name, at))
     for q in ("california", "france", "kolar", "japan", "karnataka", "nigeria"): await step(f"divided {q}", lambda: divided(q))
     for q in ("france", "california", "indonesia"): await step(f"download {q}", lambda: save(q))
+
+    async def offices(q, home):   # embassies, both ways
+        await pg.evaluate("h => localStorage.setItem('bm.home', JSON.stringify(h))", home); await divided(q); await pg.wait_for_selector(".missions", timeout=20000); await pg.evaluate("document.querySelector('.missions').closest('.row').scrollIntoView()"); await pg.wait_for_timeout(600)
+        await pg.screenshot(path=out / f"embassies-{q}.jpg", type="jpeg", quality=80); return " || ".join(x.replace("\n", " | ") for x in await pg.locator(".row:has(.missions)").all_inner_texts())[:1500]
+    for q, home in (("japan", "IN"), ("germany", "IN"), ("kenya", "IN"), ("india", "US")): await step(f"embassies {q}, for {home}", lambda: offices(q, home))
     for q in ("221b baker street london", "mg road bengaluru"): await step(f"address {q}", lambda: address(q))
 
     async def more(q, streets):   # opening hours, phone, website

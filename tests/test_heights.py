@@ -146,8 +146,8 @@ async def main():
                 await pg.wait_for_timeout(2000); await rest(); await pg.wait_for_timeout(1500); c = await pg.evaluate("(() => { const p = __map.project([78.1, 13.1]); return [p.x, p.y]; })()"); check(60 < c[0] < 340 and 100 < c[1] < 540, f"a search result after an example stays on screen: {c}")
                 # 3D while the live location keeps coming in, and with the contour library slow: the button answers at once, the tilt arrives, and flat means flat and north up
                 async def later(r):
-                    await asyncio.sleep(6); await r.fulfill(path=A.SCRIPTS["index.min.js"], headers={"Access-Control-Allow-Origin": "*"})
-                await pg.goto("about:blank"); await pg.route("**/maplibre-contour@*/**", later); await ctx.grant_permissions(["geolocation"]); await ctx.set_geolocation({"latitude": 13.30, "longitude": 77.50, "accuracy": 20})
+                    await asyncio.sleep(6); await r.fulfill(path=A.ROOT / "web/lib/maplibre-contour-0.2.0.js")
+                await pg.goto("about:blank"); await pg.route("**/lib/maplibre-contour-*.js", later); await ctx.grant_permissions(["geolocation"]); await ctx.set_geolocation({"latitude": 13.30, "longitude": 77.50, "accuracy": 20})
                 await pg.goto(url("me", "map=13/13.30/77.50")); await pg.wait_for_function("window.__map?.loaded()", timeout=40000); await pg.click("#locateBtn"); await pg.wait_for_selector(".me", timeout=8000); await pg.wait_for_timeout(2500); await pg.click("#sheetClose")
                 moving = True
                 async def walk():
@@ -162,7 +162,7 @@ async def main():
                 await pg.evaluate("__map.jumpTo({bearing: 80})"); await pg.click("#tiltBtn"); await pg.wait_for_timeout(6000); f = await pg.evaluate("[__map.getPitch(), __map.getBearing(), __map.getMaxPitch()]")
                 check(f == [0, 0, 0], f"3D off while moving: flat and north up: {f}")
                 await pg.click("#tiltBtn"); await pg.wait_for_timeout(500); await pg.click("#tiltBtn"); await pg.wait_for_timeout(300); await pg.click("#tiltBtn"); await pg.wait_for_timeout(7000); z, pitch, _, ex = await cam(); check(pitch > 55 and ex >= 1, f"on, off, on again quickly: tilted: {pitch:.0f}°")
-                moving = False; await w; await pg.unroute("**/maplibre-contour@*/**", later); await ctx.clear_permissions()
+                moving = False; await w; await pg.unroute("**/lib/maplibre-contour-*.js", later); await ctx.clear_permissions()
 
             async def hands():   # fingers on the raised map; the ground 3,500 m up shows every mistake in the camera's height
                 cdp = await ctx.new_cdp_session(pg); touch = lambda kind, *at: cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(at)]})

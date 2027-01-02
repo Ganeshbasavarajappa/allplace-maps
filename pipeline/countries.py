@@ -39,7 +39,7 @@ for c in sorted(facts, key=lambda c: c["name"]["common"]):
     row = {"c": c["cca2"], "a": c["cca3"], "n": c["name"]["common"], "o": c["name"]["official"], "m": c["name"]["common"] if p else "",
            "cap": ", ".join(c.get("capital") or []), "r": c.get("region") or "", "s": c.get("subregion") or "",
            "cur": [f"{v['name']} ({v['symbol']})" if v.get("symbol") else v["name"] for v in (c.get("currencies") or {}).values()][:3],
-           "cu": list(c.get("currencies") or {})[:3], "lang": list((c.get("languages") or {}).values())[:12], "area": round(c.get("area") or 0), "nb": c.get("borders") or [],
+           "cu": list(c.get("currencies") or {})[:3], "lang": list((c.get("languages") or {}).values())[:12], "area": round(c["area"], 2) if 0 < (c.get("area") or 0) < 10 else max(0, round(c.get("area") or 0)), "nb": c.get("borders") or [],
            "tel": (idd.get("root") or "") + (suf[0] if len(suf) == 1 else f" {', '.join(suf)}" if idd.get("root") == "+1" and 1 < len(suf) < 5 else ""), "un": bool(c.get("unMember") or c.get("unRegionalGroup")), "ind": bool(c.get("independent")), "sea": not c.get("landlocked"),
            "dm": ((c.get("demonyms") or {}).get("eng") or {}).get("m") or "",   # what its citizens are called, for the link to visa rules
            "alt": sorted({x for x in [*(c.get("altSpellings") or []), *(v["common"] for v in (c["name"].get("native") or {}).values()), p.get("NAME_HI") or "", *(x for x in (p.get("NAME"), p.get("NAME_EN"), p.get("ADMIN")) if x and "." not in x)]

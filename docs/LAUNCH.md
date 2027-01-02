@@ -8,14 +8,14 @@ The app is already public at https://ganeshbasavarajappa.github.io/allplace-maps
 | Traffic | GitHub Pages: about 100 GB a month (soft limit) | Measured: 1.3 MB for a short visit (open, search, one tap). Planning on 5 MB for a longer session, that is roughly 20,000 sessions a month |
 | Site size | GitHub Pages: 1 GB | Nearly full; `pipeline/pack.py` stops a deploy that is over it. New layers need other storage |
 | Purpose | GitHub Pages is not meant for running a business | Move before adding ads, payments or a paid plan |
-| Single points of failure | unpkg (map library), OpenFreeMap (streets), Mapterhorn (heights) are free public services | If unpkg is down, the map can't start for a first-time visitor |
+| Single points of failure | OpenFreeMap (streets) and Mapterhorn (heights) are free public services; the map library comes from our own site (`web/lib/`) | If OpenFreeMap is down, the borders are drawn without streets |
 | Services asked by each visitor's browser | Open-Meteo (weather: non-commercial, 10,000 requests a day for one network), Photon and Nominatim (addresses, opening hours: one request a second, no heavy use), FOSSGIS (routes: one a second), Wikimedia, NASA, USGS | The app keeps to their rules for one visitor. With thousands of visitors a day: servers of our own for addresses and routes, a paid plan for the weather |
 
 ## Stage 1: private beta (weeks 1-2), no cost
 - [ ] Owner tests on a real Android phone and an iPhone: map views, trek planner, saving an offline area and airplane mode, SOS (don't place the call).
 - [ ] 20 to 30 testers from different states and 2 or 3 other countries. Ask each to look up five places they know well.
 - [ ] Fix wrong-answer reports first, then crashes, then looks.
-- [ ] Serve the map library from our own site instead of unpkg.
+- [x] Serve the map library from our own site (`web/lib/`) instead of unpkg.
 - **Go to stage 2 when:** no known crash, and testers found the right taluk and district for at least 95% of the places they know.
 
 ## Stage 2: own domain and storage (weeks 3-4)

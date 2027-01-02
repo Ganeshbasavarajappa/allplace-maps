@@ -317,3 +317,7 @@ select{font:inherit;font-size:16px;color:var(--ink);background:var(--soft);borde
 .clim text,.clim rect{stroke:none}.clim text{font:500 10.5px system-ui,sans-serif;text-anchor:middle;fill:var(--ink)}.clim .mo{fill:var(--muted)}.clim .now{font-weight:800}.clim .t{fill:#c2410c}.clim .r{fill:#0369a1}
 @media (prefers-color-scheme:dark){.clim .t{fill:#fb923c}.clim .r{fill:#38bdf8}}
 .chips .all{color:var(--accent);font-weight:600}
+/* embassies and consulates */
+.missions{list-style:none;margin:0;padding:0}.missions li+li{margin-top:9px}.missions button{border:0;background:none;padding:3px 0;margin:0;color:var(--accent);font:inherit;font-weight:600;text-align:left;text-decoration:underline;text-underline-offset:2px}
+.missions span{display:block;font-size:13.5px;color:var(--muted);line-height:1.6}
+.sos-home{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:10px 0 2px;font-size:14px;font-weight:600}.sos-home>span{flex:1 1 180px}.sos-home small{display:block;font-weight:400;color:var(--muted)}

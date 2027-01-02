@@ -82,6 +82,9 @@
 - [x] Land registers of other countries, and the permits of well-known treks and sights abroad
 - [x] Photos taken around any spot, a link to its travel guide, and the climate through the year
 - [x] Opening hours (open now?), phone, website, food and tickets of shops, hotels and sights, from OpenStreetMap
+- [x] Embassies and consulates of your own country in every other one, with phone numbers, and theirs in yours; the nearest one on the SOS card abroad; the next change of the clocks
+- [x] The map library comes from our own site, and a page that failed to load tries again by itself
+- [x] The right country beside a border and in the smallest countries (Vatican City, Monaco, Gibraltar); all World Heritage sites that Wikidata places, and famous sights by the names people use (Mt Everest, Saint Basil's Cathedral); all 41 constituencies of Poland
 - [x] Lists to browse: the states of every country, the districts of every state, the taluks of every district in India
 - [x] The state of every county or district abroad in the search, and one answer where two sources disagree along a border
 - [x] One row for one area, the larger region (Greater London, England), and the right country on coasts and atolls that the coarse outlines miss

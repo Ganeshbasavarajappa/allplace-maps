@@ -18,7 +18,7 @@
 - **Nearby**: famous places with their articles, hotels, food, bus stops, stations, hospitals, medicines, fuel, ATMs, toilets, police, shops and more around you, nearest first.
 - **Live location** that follows you.
 - **Road check**: directions warn about unfinished bridges, road works, fords and unpaved stretches on the way.
-- **Countries of the world**: capital, population, languages, currency and neighbours; an article, famous places, the time and weather in the capital, the next public holidays, the exchange rate, plugs and voltage, emergency numbers, government, climate, people and economy; and a quiz. States, and India's districts, list their famous places too. A country lists its states, a state its districts, and a district in India its taluks: press one to open it.
+- **Countries of the world**: capital, population, languages, currency and neighbours; an article, famous places, the time and weather in the capital, the next public holidays and change of the clocks, the exchange rate, plugs and voltage, your country's embassies and consulates there and theirs at home, with phone numbers, emergency numbers, government, climate, people and economy; and a quiz. States, and India's districts, list their famous places too. A country lists its states, a state its districts, and a district in India its taluks: press one to open it.
 - **Roads your way**: hide them, show them, or show them bold with highway numbers.
 - **3D view of hills and buildings** (the *3D* button): the map tilts, hills rise, and buildings stand up in the colour of their height, with the height written on the tallest roofs. Tap a building for its height and floors, or the ground for its height above sea level. The land is coloured from the lowest to the highest point on screen, with the numbers in the legend; press the legend to stretch the hills, switch the colours off, draw a height profile, or fly to Mount Everest, the Burj Khalifa and other examples. A link copied in 3D opens in 3D.
 - **Map views** (Layers button): roads with highway numbers (NH, SH, expressways), railways and stations, rivers, lakes and tanks, and land heights with colours, hill shading and contour lines in metres.
@@ -36,10 +36,10 @@
 - **Move saved places** to another phone or computer with a file (Saved places).
 - **Location codes.** Every spot's Plus Code (works anywhere), UTM and MGRS grid references (used by search and rescue) and, in India, its DIGIPIN. Tap one to copy it. Search accepts any of them, or coordinates such as `12.9716, 77.5946`.
 - **Trek planner.** With Measure (☰ menu), tap out a route or open a GPX, KML or GeoJSON file, then tap Profile: length, climb and descent, an elevation profile you can scrub along (the point shows on the map), walking time, the villages, taluks, districts, states and countries it passes through, protected areas it enters and road warnings near it. Save it as GPX (with heights) or KML.
-- **Spelling-tolerant search.** Old spellings and transliterations find the place: Tumkur finds Tumakuru, Chikmagalur Chikkamagaluru, Bangalore the Bengaluru districts, Muenchen München. Renamed places too: Belgaum finds Belagavi, Gulbarga Kalaburagi, Bombay Mumbai.
+- **Spelling-tolerant search.** Old spellings and transliterations find the place: Tumkur finds Tumakuru, Chikmagalur Chikkamagaluru, Bangalore the Bengaluru districts, Muenchen München. Renamed places too: Belgaum finds Belagavi, Gulbarga Kalaburagi, Bombay Mumbai. “Mt Everest”, “Saint Basil's Cathedral” and “the Little Mermaid” work as people write them.
 - **Offline areas.** Layers → Offline → Save this area keeps the map on screen for use without a connection: borders and “what’s here”, OpenStreetMap roads and warnings, heights, and search for the places in it. Saved areas are listed with their size; update or delete them there.
 - **Borders in the past.** Layers → Map views → Borders in the past: pick a year (or open a link with `y=1956`) to see the borders of that time worldwide from OpenHistoricalMap, and tap to see the country, state and district a spot belonged to then, next to today's answer.
-- **SOS.** Finds you by GPS and shows the emergency numbers for the country you are in (from Google's libphonenumber data), with a message giving your coordinates, Plus Code, place and police station limits, ready to send by SMS or WhatsApp.
+- **SOS.** Finds you by GPS and shows the emergency numbers for the country you are in (from Google's libphonenumber data), with a message giving your coordinates, Plus Code, place and police station limits, ready to send by SMS or WhatsApp. Abroad it adds the nearest embassy or consulate of your own country.
 - **Height on tap.** The sheet shows the height above sea level for any spot on land, and the approximate sea depth offshore.
 - **Report a wrong border** in one tap. It opens a pre-filled GitHub issue.
 - Works as an installable app (PWA). India's outline follows the Survey of India.
@@ -56,7 +56,8 @@
 | Postal codes | ~120 countries (points); areas in the USA, UK, Canada, Germany, the Netherlands and Australia | GeoNames (CC BY 4.0); each country's statistics office or OpenStreetMap; see the sources |
 | Towns and municipalities, counties | World except India | OpenStreetMap and others via Overture Maps |
 | Parliament constituencies | India, USA, UK, Canada, Australia, New Zealand, Ireland, Germany, France, Japan, Malaysia, South Korea, Singapore, Poland | Each country's electoral or statistics office; see the sources |
-| Landmarks | World | Wikidata (CC0), GeoNames, OpenStreetMap |
+| Landmarks | World: about 75,000, World Heritage sites among them | Wikidata (CC0), GeoNames, OpenStreetMap |
+| Embassies and consulates | World: about 16,000, half of them with a phone number | OpenStreetMap |
 | District, taluk/tehsil | All of India (current LGD boundaries, ~785 districts, ~6,470 sub-districts) | LGD / Bharat Maps via DataMeet |
 | Village | ~585,000 villages, all states except HP, J&K, Sikkim and the North-East hill states (missing in the source) | LGD / Bharat Maps via DataMeet |
 | Assembly / Lok Sabha constituency | All of India (some states pre-delimitation) | LGD / ECI via DataMeet |

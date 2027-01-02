@@ -390,10 +390,41 @@ def singapore():
     return table(g, name=g["name"].str.replace(r"\s+(GRC|SMC|(Group Representation|Single[- ]Member) Constituency)$", "", regex=True), note=g["political_division"].map({"SG:GRC": "Group Representation Constituency", "SG:SMC": "Single Member Constituency"}), key=g["osm"])
 
 
+# Eight of Poland's 41 constituencies, Warsaw's among them, have no outline in OpenStreetMap. Each is a set of whole counties, listed in annex 1 of the
+# electoral code: those of its voivodeship that the others leave. Two voivodeships have two such constituencies.
+PL_LEFT = {"PL-04": 4, "PL-12": 12, "PL-14": 20, "PL-22": 26, "PL-24": 27, "PL-30": 38, "PL-KP": 4, "PL-MA": 12, "PL-MZ": 20, "PL-PM": 26, "PL-SL": 27, "PL-WP": 38}   # the ISO codes of today and of before 2018
+PL_TOO = {19: (20, r"(?i)warszawa$|^warsaw$"), 25: (26, r"(?i)gdański|kwidzyński|malborski|nowodworski|starogardzki|sztumski|tczewski|^gdańsk$|^sopot$")}
+
+
+def poland_left(g):
+    """The constituencies that `g` lacks, put together from OpenStreetMap's counties."""
+    import geopandas as gpd
+    import pandas as pd
+    import shapely
+    d = pd.concat([pd.read_parquet(f) for f in town_files()["PL"]], ignore_index=True)
+    d = d[d["subtype"] == "county"].reset_index(drop=True)
+    d = gpd.GeoDataFrame({"name": d["name"].astype(str), "region": d["region"]}, geometry=shapely.make_valid(shapely.from_wkb(d["wkb"].map(bytes).values)), crs=4326)
+    d = d[~shapely.contains(shapely.union_all(shapely.buffer(g.geometry.values, 0)), d.geometry.representative_point().values)]
+    no = d["region"].map(PL_LEFT)
+    for n, (of, names) in PL_TOO.items():
+        no = no.mask((no == of) & d["name"].str.contains(names), n)
+    if no.isna().any() or len(g) + no.nunique() != 41:
+        raise RuntimeError(f"{len(g)} + {sorted(no.dropna().unique())}; counties left over: {d['name'][no.isna()].tolist()[:20]}")
+    d = d.assign(no=no.astype(int)).dissolve("no")
+    print("  Poland, from whole counties:", list(d.index))
+    return table(d, name=[f"Okręg do Sejmu RP nr {n}" for n in d.index], key=[f"PL:sejm:{n}" for n in d.index])
+
+
 def poland():
+    import pandas as pd
     g = osm_political()
     g = g[g["political_division"] == "PL:sejm"]
-    return table(g, name=g["name"], key=g["osm"])
+    g = table(g, name=g["name"], key=g["osm"])
+    try:
+        return pd.concat([g, poland_left(g)], ignore_index=True) if len(g) < 41 else g
+    except Exception as e:
+        print(f"::warning::Poland: only those {len(g)} constituencies that OpenStreetMap has: {why(e)}")
+        return g
 
 
 def uk_postcodes():
@@ -643,7 +674,7 @@ def towns(tol: float):
         local = [build.own_name(a, b) for a, b in zip(g["name"], name)]
         out = gpd.GeoDataFrame({"fid": [build.hash_code(x) for x in g["id"]], "name": name, "local": local, "t": kind.str.replace("_", " ").str.capitalize(),
                                 "d": [int(v) if v else "" for v in beside_district(g, name.values, local)],
-                                "pop": pop.astype(object).where(pop > 0, ""), "wd": g["wd"].map(build.qid), "rank": build.size_rank(g) + g["subtype"].map({"localadmin": 1, "county": 2}).fillna(0).astype(int).values,   # Paris is a city first, then an arrondissement and a department of the same size
+                                "pop": pop.astype(object).where(pop > 0, ""), "wd": g["wd"].map(build.qid), "cc": cc, "rank": build.size_rank(g) + g["subtype"].map({"localadmin": 1, "county": 2}).fillna(0).astype(int).values,   # Paris is a city first, then an arrondissement and a department of the same size
                                 "_state": g["region"].map(regions).fillna(""), "_country": (facts.get(cc) or {}).get("n", ""),
                                 "_i": np.select([pop >= 1_000_000, pop >= 100_000, pop >= 10_000], [0, 1, 2], 3)}, geometry=g.geometry.values, crs=4326)
         yield town_part(facts.get(cc, {})), cc, out[~out["fid"].duplicated() & (out["name"] != "")]

@@ -5,9 +5,11 @@
 // Offline areas (app.js "offline areas") live in "bm-area-<id>": the byte ranges of the border files (.pmtiles) the map
 // reads, OpenStreetMap tiles of any version, elevation tiles, and copies of the style, fonts, icons and data files.
 // Those are answered from the area caches first; everything else goes to the network as before.
-const SHELL_CACHE = 'bm-shell-v7';
+const SHELL_CACHE = 'bm-shell-v8';
 const SHELL = ['./', 'index.html', 'app.js', 'mvt.js', 'geocodes.js', 'outline.js', 'guides.js', 'tags.js', 'about.js', 'countries.json', 'style.css', 'layers.json', 'manifest.json', 'icons/icon.svg'];
-const LIB_CACHE = 'bm-lib-v1';   // versioned map libraries from unpkg (their URLs never change): kept for offline use
+const LIB_CACHE = 'bm-lib-v2';   // the map library (lib/): the version is in the name of each file, so a kept copy is never out of date
+const LIB = ['lib/maplibre-gl-4.7.1.js', 'lib/maplibre-gl-4.7.1.css', 'lib/pmtiles-3.2.1.js'];   // the others (LIB_MORE) are kept when a map first needs them
+const LIB_MORE = ['lib/maplibre-contour-0.2.0.js', 'lib/mapbox-gl-rtl-text-0.2.3.js'];   // contour lines; names in Arabic script
 const OPTIONAL = ['emergency.json'];
 const AREA = 'bm-area-';
 const rangeKey = (url, a, b) => `${url}${url.includes('?') ? '&' : '?'}bm-range=${a}-${b}`;   // as in app.js
@@ -16,6 +18,8 @@ const currentData = {};   // kind (search, shapes) -> the cache in use
 
 self.addEventListener('install', e => e.waitUntil(caches.open(SHELL_CACHE)
   .then(c => c.addAll(SHELL).then(() => Promise.all(OPTIONAL.map(u => c.add(u).catch(() => {})))))
+  .then(() => caches.open(LIB_CACHE)).then(c => Promise.all(LIB.map(u => c.match(u).then(hit => hit || c.add(u))))
+    .then(() => caches.has('bm-lib-v1')).then(had => had && Promise.all(LIB_MORE.map(u => c.match(u).then(hit => hit || c.add(u)).catch(() => {})))))   // offline areas saved with an older version had them from elsewhere
   .then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => !k.startsWith('bm-data-') && !k.startsWith(AREA) && k !== SHELL_CACHE && k !== LIB_CACHE).map(k => caches.delete(k))))
@@ -42,9 +46,9 @@ function freshOrSaved(req, key) {
 }
 self.addEventListener('fetch', e => {
   const req = e.request, url = new URL(req.url);
-  if (req.method === 'GET' && url.origin === 'https://unpkg.com' && /@\d/.test(url.pathname)) {   // pinned versions only
+  if (req.method === 'GET' && url.origin === location.origin && /\/lib\/[^/]+-\d[\d.]*\.(js|css)$/.test(url.pathname)) {
     e.respondWith(caches.open(LIB_CACHE).then(c => c.match(req).then(hit => hit || fetch(req).then(r => {
-      if (r.ok) c.put(req, r.clone());   // CORS requests (crossorigin in index.html): an error is never kept
+      if (r.ok) c.put(req, r.clone());   // an error is never kept
       return r;
     }))));
     return;
@@ -83,5 +87,5 @@ self.addEventListener('fetch', e => {
   e.respondWith(fetch(req).then(r => {
     if (r.ok) { const copy = r.clone(); caches.open(SHELL_CACHE).then(c => c.put(req, copy)); }
     return r;
-  }).catch(() => caches.match(req).then(hit => hit || caches.match('index.html'))));
+  }).catch(() => caches.match(req).then(hit => hit || (req.mode === 'navigate' ? caches.match('index.html') : Response.error()))));
 });

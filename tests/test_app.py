@@ -1,9 +1,9 @@
 """Browser test of the app at phone size, with every outside service replaced by synthetic data:
-OpenFreeMap (base style, OpenStreetMap tiles, fonts), Mapterhorn and AWS elevation tiles, unpkg scripts.
+OpenFreeMap (base style, OpenStreetMap tiles, fonts), Mapterhorn and AWS elevation tiles.
 
 setup (once):
   pip install playwright numpy pillow && python -m playwright install chromium
-  npm install --prefix tests --legacy-peer-deps maplibre-gl@4.7.1 pmtiles@3.2.1 maplibre-contour@0.2.0 @mapbox/mapbox-gl-rtl-text@0.2.3
+  npm install --prefix tests --legacy-peer-deps maplibre-gl@4.7.1 pmtiles@3.2.1 maplibre-contour@0.2.0 @mapbox/mapbox-gl-rtl-text@0.2.3   # optional: compared with web/lib
   python tests/make_osm_sample.py && python tests/make_ohm_sample.py
   python tests/make_sea_sample.py build/raw && python tests/make_places_sample.py build/raw
   OVERTURE_RELEASE=2026-12-16.0 python pipeline/build.py --villages KARNATAKA,KERALA --police Karnataka   # airports, overview railways: GitHub
@@ -23,9 +23,9 @@ T = ROOT / "tests"
 NM = T / "node_modules"
 OUT = T / "out"
 PORT = 8797
-SCRIPTS = {"maplibre-gl.js": NM / "maplibre-gl/dist/maplibre-gl.js", "maplibre-gl.css": NM / "maplibre-gl/dist/maplibre-gl.css",
-           "pmtiles.js": NM / "pmtiles/dist/pmtiles.js", "index.min.js": NM / "maplibre-contour/dist/index.min.js",
-           "mapbox-gl-rtl-text.min.js": NM / "@mapbox/mapbox-gl-rtl-text/mapbox-gl-rtl-text.min.js"}
+LIB = {"maplibre-gl-4.7.1.js": NM / "maplibre-gl/dist/maplibre-gl.js", "maplibre-gl-4.7.1.css": NM / "maplibre-gl/dist/maplibre-gl.css",
+       "pmtiles-3.2.1.js": NM / "pmtiles/dist/pmtiles.js", "maplibre-contour-0.2.0.js": NM / "maplibre-contour/dist/index.min.js",
+       "mapbox-gl-rtl-text-0.2.3.js": NM / "@mapbox/mapbox-gl-rtl-text/mapbox-gl-rtl-text.min.js"}   # web/lib = the files as published on npm
 STREETS = {"version": 8, "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
            "sources": {"openmaptiles": {"type": "vector", "url": "https://tiles.openfreemap.org/planet"}},
            "layers": [{"id": "background", "type": "background", "paint": {"background-color": "#f8f4f0"}},
@@ -97,13 +97,6 @@ async def osrm(r):   # the route service: two routes between the ends asked for,
 
 async def routes(pg):
     await pg.route("https://routing.openstreetmap.de/**", osrm)
-    async def unpkg(r):
-        u = r.request.url.split("?")[0]
-        for k, v in SCRIPTS.items():
-            if u.endswith(k):
-                return await r.fulfill(path=v, headers={"Access-Control-Allow-Origin": "*"})
-        await r.abort()
-
     async def ofm(r):
         u = r.request.url
         if "/styles/" in u:
@@ -140,7 +133,6 @@ async def routes(pg):
         await r.abort()
 
     await pg.route("https://vtiles.openhistoricalmap.org/**", ohm)
-    await pg.route("https://unpkg.com/**", unpkg)
     await pg.route("https://tiles.openfreemap.org/**", ofm)
     await pg.route("https://tiles.maps.eox.at/**", lambda r: r.fulfill(body=EMPTY_PNG, content_type="image/png"))
     await pg.route("https://tiles.mapterhorn.com/**", dem)
@@ -655,7 +647,23 @@ async def main():
             await po.wait_for_timeout(800)
             left = await po.evaluate("caches.keys().then(k => k.filter(n => n.startsWith('bm-area-')))")
             check(await po.locator(".areas li").count() == 0 and not left, f"deleting the area removes its files: {left}")
+            kept = await po.evaluate("caches.open('bm-lib-v2').then(c => c.keys()).then(k => k.map(r => r.url.split('/').pop()).sort())")
+            check(set(LIB) <= set(kept), f"the map library is kept for use without a connection: {kept}")
             await ctx.close()
+            odd = [f for f, src in LIB.items() if src.exists() and src.read_bytes() != (ROOT / "web/lib" / f).read_bytes()]
+            check(not odd and len(list((ROOT / "web/lib").iterdir())) == len(LIB) + 1, f"web/lib holds the files as published on npm, and their licences: {odd}")
+            # a file that does not arrive at first: the app tries again by itself, once, and never under an open SOS card
+            for name, pattern, fails, sos in (("the map library", "**/lib/pmtiles-*.js", 1, False), ("the list of layers", "**/build.json*", 1, False), ("the map library twice", "**/lib/pmtiles-*.js", 9, False), ("the map library, SOS open", "**/lib/pmtiles-*.js", 1, True)):
+                ctx = await b.new_context(viewport={"width": 400, "height": 860}); await routes(ctx); pr = await ctx.new_page(); left, loads = [fails], []
+                pr.on("load", lambda _: loads.append(1))
+                async def lose(r):
+                    left[0] -= 1
+                    await (r.abort() if left[0] >= 0 else r.continue_())
+                await pr.route(pattern, lose); await pr.goto(f"http://localhost:{PORT}/#map=8/12.9/77.5")
+                if sos: await pr.click("#helpBtn")
+                await pr.wait_for_timeout(5000); bad = await pr.is_visible("#notice") and "Something went wrong" in await pr.inner_text("#notice")
+                check((len(loads), bad) == {"the list of layers": (1, False), "the map library": (2, False), "the map library twice": (2, True), "the map library, SOS open": (1, True)}[name], f"{name} does not arrive: {len(loads)} loads, {'asks for a reload' if bad else 'running'}")
+                await ctx.close()
 
             await b.close()
 

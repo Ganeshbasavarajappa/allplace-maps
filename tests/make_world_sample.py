@@ -64,6 +64,8 @@ T = [("t1", "locality", "JP", "JP-26", "京都市", "Kyoto", "Q34600", 1463723, 
      ("t15", "locality", "IT", "IT-25", "Lacchiarella", None, "Q42422", 9178, "town", None, box(9.17, 45.30, 9.22, 45.35)), ("t18", "localadmin", "IT", "IT-25", "Lacchiarella", None, None, 0, None, None, box(9.15, 45.28, 9.25, 45.37)),
      ("t16", "localadmin", "KR", "KR-11", "중구", "Jung-gu", "Q50412", 0, None, "district", box(126.960, 37.553, 127.020, 37.5785)),   # most of it lies where the district layer puts its neighbour: it isn't recognised as that layer's Jung-gu
      ("t22", "locality", "ID", "ID-JB", "Bogor", None, "Q10473", 1000000, "city", "city", box(106.74, -6.68, 106.85, -6.51)), ("t23", "locality", "RW", "RW-01", "Kigali", None, "Q3859", 1132686, "city", "city", box(29.96, -2.08, 30.28, -1.78)),
+     ("t24", "locality", "IT", "IT-62", "Roma", "Rome", "Q220", 2748109, "city", "city", box(12.35, 41.80, 12.62, 41.98)),   # with the Vatican in it, as a simplified outline may have
+     ("t25", "locality", "GH", "GH-TV", "Aflao", None, "Q396863", 96550, "city", "city", box(1.17, 6.10, 1.199, 6.14)),
      ("t21", "locality", "RU", "RU-MOW", "Москва", "Moscow", "Q649", 12700000, "megacity", "city", box(37.0, 55.45, 37.95, 55.95)),
      ("t19", "locality", "US", "US-NY", "New York", None, "Q60", 8804190, "megacity", "city", box(-74.05, 40.68, -73.90, 40.82)), ("t20", "localadmin", "US", "US-NY", "Manhattan", None, "Q11299", 1694251, None, "borough", box(-74.02, 40.70, -73.93, 40.80)),
      ("t17", "locality", "KR", "KR-11", "명동", "Myeong-dong", None, 0, None, "locality", box(126.97, 37.56, 126.99, 37.568)),

@@ -316,12 +316,46 @@ def cut_out_india(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     return gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty].copy()
 
 
+SMALL = """
+    SELECT country, geometry AS wkb FROM read_parquet('{rel}/theme=divisions/type=division_area/*', hive_partitioning=1)
+    WHERE country IN ('AD', 'GI', 'LI', 'MC', 'MF', 'MO', 'SM', 'SX', 'VA') AND subtype IN ('country', 'dependency') AND is_land"""
+
+
+def small_countries(ne: gpd.GeoDataFrame, iso2: pd.Series) -> set:
+    """Natural Earth draws the smallest countries with a handful of points: St. Peter's Square was in Italy, and Monaco nine times its size.
+    Theirs come from Overture (OpenStreetMap). What one gains is taken from its neighbours, and what it loses goes to the nearest of them.
+    Changes `ne`; returns the codes of the countries that have such an outline now."""
+    try:
+        o = overture("small", SMALL)
+        o = gpd.GeoDataFrame({"c": o["country"]}, geometry=shapely.simplify(shapely.from_wkb(o["wkb"].map(bytes).values), 0.00005, preserve_topology=True), crs=4326).dissolve("c").geometry
+    except Exception as e:
+        warn(f"country: the smallest ones as Natural Earth draws them ({type(e).__name__}: {e})")
+        return set()
+    known, size = {c["c"]: max(c["area"], 0.49) for c in json.loads((WEB / "countries.json").read_text(encoding="utf-8"))}, o.to_crs(6933).area / 1e6
+    fine = {c: polygonal(g) for c, g in o.items() if (iso2 == c).sum() == 1 and 0.6 < size[c] / known.get(c, 1e-9) < 1.6}
+    for c, g in fine.items():
+        i = iso2.index[iso2 == c][0]
+        was = ne.geometry[i]
+        near = [j for j in ne.sindex.query(shapely.union(was, g).buffer(0.01), predicate="intersects") if j != i]
+        plain_ones = [j for j in near if iso2[j] not in fine]
+        heir = max(plain_ones, key=lambda j: ne.geometry[j].intersection(was.buffer(0.003)).area, default=None)
+        for j in near:
+            whole = ne.geometry[j].union(was) if j == heir else ne.geometry[j]
+            ne.loc[[j], "geometry"] = [polygonal(whole.difference(g))]
+        ne.loc[[i], "geometry"] = [g]
+    REPORT.setdefault("notes", {})["small countries from Overture (km²)"] = {c: round(float(size[c]), 2) for c in o.index}
+    if left := sorted(set(re.findall(r"'([A-Z]{2})'", SMALL)) - set(fine)):
+        warn(f"country: Natural Earth's outline for {', '.join(left)}: none from Overture, or not of about the right size")
+    return set(fine)
+
+
 # ---------------------------------------------------------------- layers
 def build_country(args):
     ne = clean(gpd.read_file(fetch("ne_countries_ind.geojson")))
     ne = ne[ne["ADM0_A3"] != "IND"]
     ne = cut_out_india(ne).reset_index(drop=True)
     iso2 = (ne["ISO_A2_EH"] if "ISO_A2_EH" in ne else ne["ISO_A2"]).fillna("").astype(str).replace("-99", "")
+    fine = small_countries(ne, iso2)
     # the name people know ("South Korea", "French Polynesia"), where the source writes "Republic of Korea" and "Fr. Polynesia"
     known = {c["c"]: c["n"] for c in json.loads((WEB / "countries.json").read_text(encoding="utf-8"))}
     size = pd.Series(shapely.area(ne.geometry.values), index=ne.index)
@@ -331,9 +365,10 @@ def build_country(args):
     t = kind.map({"Dependency": "Territory", "Lease": "Leased area"}).fillna("").mask((kind == "Indeterminate") & ~main, "Disputed area").mask(iso2.isin(["CK", "NU"]), "Associated state")
     sovereign = dict(zip(ne.get("ADMIN", ne["NAME"]), name))
     within = (ne["SOVEREIGNT"].map(sovereign) if "SOVEREIGNT" in ne else pd.Series("", index=ne.index)).where(t.isin(["Territory", "Leased area", "Associated state"]), "").fillna("")
-    world = gpd.GeoDataFrame({"name": name, "iso": ne["ADM0_A3"], "iso2": iso2, "wd": ne["WIKIDATAID"].map(qid) if "WIKIDATAID" in ne else "", "t": t, "within": within},
+    world = gpd.GeoDataFrame({"name": name, "iso": ne["ADM0_A3"], "iso2": iso2, "wd": ne["WIKIDATAID"].map(qid) if "WIKIDATAID" in ne else "", "t": t, "within": within,
+                              "f": iso2.isin(fine).map({True: 1, False: ""})},   # f: a fine outline, which the app believes more than those of its neighbours
                              geometry=ne.geometry, crs=4326)
-    ind = gpd.GeoDataFrame({"name": ["India"], "iso": ["IND"], "iso2": ["IN"], "wd": [668], "t": [""], "within": [""]}, geometry=[india()], crs=4326)
+    ind = gpd.GeoDataFrame({"name": ["India"], "iso": ["IND"], "iso2": ["IN"], "wd": [668], "t": [""], "within": [""], "f": [""]}, geometry=[india()], crs=4326)
     return pd.concat([ind, world], ignore_index=True)
 
 

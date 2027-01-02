@@ -2,7 +2,8 @@
 
 1. Renamed places. For each old name in ALIASES whose new name starts the name of a country, state, district or taluk,
    a row with the old name that points to that place: "Belgaum (Belagavi)", "Bombay City (Mumbai City)". Such rows
-   carry "a": 1, so running this again replaces them instead of adding more.
+   carry "a": 1, so running this again replaces them instead of adding more. Names that begin with an article get one
+   without it: "Mont-Saint-Michel (Le Mont-Saint-Michel)", "Hague (The Hague)".
 2. A sound-alike index. web/search/~<first 3 letters of the skeleton>.json = {shard key: [[skeleton, row index], ...]}
    for every name, where skeleton() keeps the first letter and the consonants, with common spelling variants folded
    together (ph/f, w/v, q/k, z/j, an h after a consonant, doubled letters): Bangalore and Bengaluru are both "bnglr",
@@ -44,6 +45,9 @@ ALIASES = {
     "Peking": "Beijing", "Saigon": "Ho Chi Minh", "Rangoon": "Yangon", "Canton": "Guangzhou", "Constantinople": "Istanbul",
 }
 ALIAS_LAYERS = {"country", "state", "district", "taluk"}
+THE = re.compile(r"^the\s+(?=\S{3})", re.I)
+LE = re.compile(r"^(?:l['’]\s*|l[ae]s?\s+)(?=\S{3})", re.I)   # where people speak French: one town in seven there has an article
+FRENCH = ("France", "Belgium", "Switzerland", "Luxembourg", "Canada", "Réunion", "Martinique", "Guadeloupe", "French Guiana", "Haiti", "Mauritius")
 
 
 def norm(s: str) -> str:   # as in pipeline/build.py (and norm() in web/app.js)
@@ -130,6 +134,14 @@ def main(folder: str = "web/search"):
                         added[shard_key(n)].append({**r, "n": n, "d": r["n"], "a": 1, "o": olds})
                     r["o"] = r.get("o", []) + olds   # directions find "Mysore (M Corp.)" for Mysuru by this
                     changed.add(key)
+    renamed, bare = sum(len(v) for v in added.values()), 0
+    for rows in shards.values():
+        for r in rows:
+            m = None if r.get("d") or r["n"][:1] not in "TtLl" else THE.match(r["n"]) or (LE.match(r["n"]) if r["l"] in ("town", "district", "spot") and r.get("p", "").endswith(FRENCH) else None)
+            if m:
+                n = r["n"][m.end():]
+                added[shard_key(n)].append({**r, "n": n, "d": r["n"], "a": 1})
+                bare += 1
     for key, rows in added.items():
         shards.setdefault(key, []).extend(rows)
         changed.add(key)
@@ -169,7 +181,7 @@ def main(folder: str = "web/search"):
         b = json.loads(build.read_text())
         b["search"] = digest.hexdigest()[:10]
         build.write_text(json.dumps(b, ensure_ascii=False, separators=(",", ":")))
-    print(f"{sum(len(v) for v in added.values())} renamed-place rows; sound-alike index: {n} names in {len(index)} files, {size / 1e6:.1f} MB; divisions of {len(areas)} countries and Indian states")
+    print(f"{renamed} renamed-place rows, {bare} without their article; sound-alike index: {n} names in {len(index)} files, {size / 1e6:.1f} MB; divisions of {len(areas)} countries and Indian states")
 
 
 if __name__ == "__main__":

@@ -221,5 +221,18 @@ function clock(zone) {   // the time there now, and how far it is from here
     return { text, diff: min ? `${h ? `${h} h` : ''}${h && m ? ' ' : ''}${m ? `${m} min` : ''} ${min > 0 ? 'ahead of' : 'behind'} you` : '' };
   } catch { return null; }
 }
-return { LANGS, qid, entity, names, facts, leaders, article, guide, gallery, readable, page, around, seek, photos, climate, weather, quakes, clock, word, shorten };
+function shift(zone) {   // when the clocks there change next, within a year, and by how many minutes: { day: '28 Mar 2027', by: 60 }
+  try {
+    const f = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }), WEEK = 7 * 864e5;
+    const off = t => { const p = Object.fromEntries(f.formatToParts(t).map(x => [x.type, +x.value])); return Math.round(Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) / 6e4) - Math.floor(t / 6e4); };
+    const now = Date.now(), was = off(now);
+    for (let t = now + WEEK; t < now + 54 * WEEK; t += WEEK) if (off(t) !== was) {
+      let lo = t - WEEK, hi = t;
+      while (hi - lo > 6e4) { const mid = (lo + hi) / 2; if (off(mid) === was) lo = mid; else hi = mid; }
+      return { day: new Intl.DateTimeFormat('en-GB', { timeZone: zone, day: 'numeric', month: 'short', year: 'numeric' }).format(hi), by: off(hi) - was };
+    }
+  } catch { /* a zone that this browser doesn't know */ }
+  return null;
+}
+return { LANGS, qid, entity, names, facts, leaders, article, guide, gallery, readable, page, around, seek, photos, climate, weather, quakes, clock, shift, word, shorten };
 })();

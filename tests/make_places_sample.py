@@ -35,6 +35,10 @@ pd.DataFrame([{"subtype": s, "class": c, "name": n, "names": json.dumps([{"key":
               for s, c, n, d, x, y, *q in N]).to_parquet(raw / "overture_names_in_2026-12-16.0.parquet")
 def box_wkb(x0, y0, x1, y1):
     return shapely.to_wkb(shapely.box(x0, y0, x1, y1))
+# the smallest countries, drawn by hand: about right for the Vatican and Monaco, much too large for San Marino (that one must stay as it was)
+V = [(12.4457, 41.9021), (12.4467, 41.9013), (12.4491, 41.9002), (12.4534, 41.9003), (12.4553, 41.9013), (12.4584, 41.9014), (12.4584, 41.9030), (12.4555, 41.9037), (12.4551, 41.9059), (12.4543, 41.9073), (12.4507, 41.9072), (12.4483, 41.9050)]
+M = [(7.4091, 43.7275), (7.4150, 43.7255), (7.4290, 43.7300), (7.4400, 43.7480), (7.4370, 43.7519), (7.4260, 43.7430), (7.4140, 43.7340)]
+pd.DataFrame([("VA", shapely.to_wkb(shapely.Polygon(V))), ("MC", shapely.to_wkb(shapely.Polygon(M))), ("SM", box_wkb(12.2, 43.8, 12.6, 44.1))], columns=["country", "wkb"]).to_parquet(raw / "overture_small_2026-12-16.0.parquet")
 H = [("h1", "neighborhood", "Indiranagar", None, "Bengaluru", "Q3797736", box_wkb(77.63, 12.965, 77.65, 12.985)),
      ("h2", "macrohood", "Bengaluru East", None, "Bengaluru", None, box_wkb(77.60, 12.95, 77.68, 13.00)),
      ("h3", "neighborhood", "赤坂", "Akasaka", "港区", "Q1194234", box_wkb(139.728, 35.665, 139.745, 35.680)), ("h5", "macrohood", "Paris 7e Arrondissement", "7th Arrondissement", "Paris", "Q259463", box_wkb(2.2895, 48.846, 2.333, 48.863)),
@@ -67,7 +71,7 @@ print("ok")
 import io, zipfile
 R = [("Belgrade", "Belgrade", "Beograd,Belgrad,Београд,Belgrado,Beogradi,Belgrad stad,बेलग्रेड", 44.804, 20.4651, "P", "PPLC", "RS", 1273651, ""), ("Mumbai", "Mumbai", "Bombay,Bombai,Mumbay,मुंबई", 19.0728, 72.8826, "P", "PPLA", "IN", 12691836, ""),
      ("Kolar", "Kolar", "Kolar,Kolara", 13.1377, 78.1299, "P", "PPL", "IN", 138462, ""), ("Springfield", "Springfield", "Спрингфилд,si pu lin fei er de", 39.80, -89.65, "P", "PPLA", "US", 114394, ""),
-     ("Smallville", "Smallville", "", 44.9, 20.9, "P", "PPL", "RS", 300, ""),
+     ("Smallville", "Smallville", "", 44.9, 20.9, "P", "PPL", "RS", 300, ""), ("Kandy", "Kandy", "Mahanuwara", 7.2955, 80.6356, "P", "PPLA", "LK", 111701, ""), ("Sagara", "Sagara", "", 14.1667, 75.0333, "P", "PPL", "IN", 54550, ""),
      ("Jog Falls", "Jog Falls", "Gersoppa Falls,Joga,Jog Waterfall,Gerosoppa", 14.2294, 74.8125, "H", "FLLS", "IN", 0, ""), ("Nandi Hills", "Nandi Hills", "Nandidurg", 13.3702, 77.6835, "T", "MT", "IN", 0, "1478"),
      ("Mount Everest", "Mount Everest", "Sagarmatha,Chomolungma,Everest,Qomolangma,Monte Everest,Mont Everest,Everestas", 27.98791, 86.92529, "T", "PK", "NP", 0, "8848"), ("Knob", "Knob", "", 40.1, -80.2, "T", "MT", "US", 0, "300"),
      ("Kolar Betta", "Kolar Betta", "", 13.145, 78.10, "T", "HLL", "IN", 0, "1200"), ("Palar", "Palar", "Palar River,Palar Nadi,Palaru", 13.10, 78.20, "H", "STM", "IN", 0, "")]
@@ -84,15 +88,22 @@ pd.DataFrame([("Kolaramma Temple", None, "hindu_temple", 0.98, 78.129, 13.134), 
 # Landmarks as QLever sends them (CSV): eight kinds of pipeline/spots.py in each file
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
 import spots
-L = {"tower": [("Q243", "Eiffel Tower", "POINT(2.294479 48.858296)", 190)], "peak": [("Q513", "Mount Everest", "POINT(86.925 27.988056)", 230), ("Q520", "Olympus Mons", "<http://www.wikidata.org/entity/Q111> Point(226.2 18.65)", 90)],
+L = {"tower": [("Q243", "Eiffel Tower", "POINT(2.294479 48.858296)", 190)], "peak": [("Q513", "Mount Everest", "POINT(86.925 27.988056)", 230), ("Q1934736", "Mintaka Pass", "POINT(74.85 37.0083)", 14), ("Q520", "Olympus Mons", "<http://www.wikidata.org/entity/Q111> Point(226.2 18.65)", 90)],
      "temple": [("Q6426597", "Kolaramma Temple", "POINT(78.1291 13.1341)", 5)], "museum": [("Q19675", "Louvre Museum", "POINT(2.335833 48.861111)", 160), ("Q5", "Nowhere Museum", "", 9), ("Q10285", "Colosseum", "POINT(12.492269 41.890169)", 150), ("Q11", "Closed Museum", "POINT(2.36 48.87)", 9)],
      "ruins": [("Q10285", "Colosseum", "POINT(12.492269 41.890169)", 150), ("Q676203", "Machu Picchu", "POINT(-72.545556 -13.163333)", 140), ("Q10288", "Parthenon", "POINT(23.726592 37.971532)", 130)],
-     "nature": [("Q177380", "Cape of Good Hope", "POINT(18.471944 -34.358056)", 80)], "sight": [("Q548679", "Marina Bay Sands", "POINT(103.860556 1.282778)", 45), ("Q9", "Great Old Station", "POINT(2.37 48.84)", 40)],
-     "worship": [("Q12506", "Hagia Sophia", "POINT(28.98 41.008333)", 140), ("Q157229", "Dresden Frauenkirche", "POINT(13.741667 51.051944)", 60), ("Q10288", "Parthenon", "POINT(23.726592 37.971532)", 130), ("Q43018", "Temple of Artemis", "POINT(27.363889 37.949722)", 90)], "region": [("Q5451", "Himalayas", "POINT(83.931 28.598)", 180)]}
+     "island": [("Q17", "Japan", "POINT(138.25 36.2)", 300)],
+     "monument": [("Q214619", "The Little Mermaid", "POINT(12.599278 55.692861)", 84)], "nature": [("Q177380", "Cape of Good Hope", "POINT(18.471944 -34.358056)", 80)],
+     "sight": [("Q548679", "Marina Bay Sands", "POINT(103.860556 1.282778)", 45), ("Q9", "Great Old Station", "POINT(2.37 48.84)", 40), ("Q180901", "", "POINT(4.341389 50.895)", 70)],   # the Atomium: no name of its own in English
+     "worship": [("Q12506", "Hagia Sophia", "POINT(28.98 41.008333)", 140), ("Q157229", "Dresden Frauenkirche", "POINT(13.741667 51.051944)", 60), ("Q10288", "Parthenon", "POINT(23.726592 37.971532)", 130), ("Q43018", "Temple of Artemis", "POINT(27.363889 37.949722)", 90), ("Q129846", "St. Basil's Cathedral", "POINT(37.623 55.7525)", 130), ("Q12512", "St. Peter's Basilica", "POINT(12.453333 41.902222)", 150)],
+     "region": [("Q5451", "Himalayas", "POINT(83.931 28.598)", 180), ("Q190128", "Hạ Long Bay", "POINT(107.6 20.3)", 60), ("Q6583", "Sahara", "POINT(13 23)", 190)]}
+L["island"].append(("Q20883", "Mount Saint-Michel", "POINT(-1.511389 48.636111)", 13))
 for i in range(0, len(spots.LANDMARKS), 8):
     (raw / f"wikidata_marks{i // 8}.csv").write_text("item,kind,name,at,links\n" + "".join(f'http://www.wikidata.org/entity/{q},{at}-{kind},{n},"{a}",{k}\n' for at, (kind, _, _) in enumerate(spots.LANDMARKS) if i <= at < i + 8
                                                                                         for q, n, a, k in L.get(kind, [])), encoding="utf-8")
-(raw / "wikidata_names0.csv").write_text("item,alt\n" + "".join(f"http://www.wikidata.org/entity/{q},{a}\n" for q, a in (("Q243", "Tour Eiffel"), ("Q243", "La dame de fer"), ("Q243", "एफ़िल टॉवर"), ("Q19675", "Musée du Louvre"), ("Q19675", "The Louvre"), ("Q5451", "Himalaya"), ("Q5451", "हिमालय"))), encoding="utf-8")
+(raw / "wikidata_names0.csv").write_text("item,alt,own\n" + "".join(f"http://www.wikidata.org/entity/{q},{a},{o}\n" for q, a, o in (("Q243", "Tour Eiffel", ""), ("Q243", "La dame de fer", ""), ("Q243", "एफ़िल टॉवर", ""), ("Q19675", "Musée du Louvre", ""), ("Q19675", "The Louvre", 1),
+    ("Q5451", "Himalaya", ""), ("Q5451", "हिमालय", ""), ("Q129846", "Saint Basil's Cathedral", 1), ("Q129846", "Pokrovsky Cathedral", 1), ("Q129846", "Basilius-Kathedrale", ""), ("Q214619", "Den lille havfrue", ""), ("Q20883", "mont Saint-Michel", 1))), encoding="utf-8")
+(raw / "wikidata_same.csv").write_text("item,name\nhttp://www.wikidata.org/entity/Q180901,Atomium\n", encoding="utf-8")
+(raw / "wikidata_claimed.csv").write_text("item,country\nhttp://www.wikidata.org/entity/Q190128,Vietnam\n", encoding="utf-8")
 (raw / "wikidata_plugs.csv").write_text("item,iso,plug\n" + "".join(f"http://www.wikidata.org/entity/{q},{c},{p}\n" for q, c, p in (("Q17", "JP", "NEMA 1-15"), ("Q17", "JP", "NEMA 5-15"), ("Q668", "IN", "BS 546"), ("Q668", "IN", "Europlug"),
                                           ("Q668", "IN", "AC power plugs and sockets: British and related types"), ("Q668", "IN", "Some new plug"))), encoding="utf-8")
 (raw / "wikidata_volts.csv").write_text("item,iso,volts\nhttp://www.wikidata.org/entity/Q17,JP,100\nhttp://www.wikidata.org/entity/Q668,IN,230\nhttp://www.wikidata.org/entity/Q668,IN,240\nhttp://www.wikidata.org/entity/Q668,IN,66000\n", encoding="utf-8")
@@ -100,5 +111,14 @@ for i in range(0, len(spots.LANDMARKS), 8):
 (raw / "wikidata_gone.csv").write_text("item,gone,from,listed\n" + "".join(f"http://www.wikidata.org/entity/{q},{a},{b},{c}\n" for q, a, b, c in (
     ("Q676203", "1572-01-01T00:00:00Z", "1450-01-01T00:00:00Z", "http://www.wikidata.org/entity/Q9259"), ("Q12506", "0404-01-01T00:00:00Z", "0532-02-23T00:00:00Z", ""), ("Q12506", "0532-01-14T00:00:00Z", "0532-02-23T00:00:00Z", ""),
     ("Q157229", "1945-02-15T00:00:00Z", "1726-01-01T00:00:00Z", "http://www.wikidata.org/entity/Q11691318"), ("Q43018", "0262-01-01T00:00:00Z", "-0550-01-01T00:00:00Z", ""), ("Q11", "2019-12-31T00:00:00Z", "", ""))), encoding="utf-8")
-(raw / "wikidata_heritage.csv").write_text("item\nhttp://www.wikidata.org/entity/Q243\nhttp://www.wikidata.org/entity/Q90\n", encoding="utf-8")
-(raw / "wikidata_countries.csv").write_text("item,country\n" + "".join(f"http://www.wikidata.org/entity/{q},{c}\n" for q, c in (("Q513", "Nepal"), ("Q513", "People's Republic of China"), ("Q5451", "Nepal"), ("Q5451", "Bhutan"), ("Q5451", "India"))), encoding="utf-8")
+# embassies and consulates from OpenStreetMap: with and without an English name, with two phone numbers, of no known country, an office of another kind
+(raw / "osm_missions.csv").write_text("item,country,kind,sub,high,name,en,phone,phone2,site,site2,city,wkt\n" + "".join(",".join(f'"{x}"' for x in r) + "\n" for r in (
+    ("w1", "IN", "embassy", "", "embassy", "インド大使館", "Embassy of India", "+81 3 3262 2391;+81 3 3262 2392", "", "https://www.indembassy-tokyo.gov.in/", "", "千代田区", "POLYGON((139.7430 35.6920,139.7440 35.6920,139.7440 35.6930,139.7430 35.6930,139.7430 35.6920))"),
+    ("n2", "IN", "consulate", "consulate_general", "", "インド総領事館", "", "", "", "", "", "Osaka", "POINT(135.5068624 34.6813990)"), ("n2b", "IN", "embassy", "", "", "Embassy of India", "", "", "", "", "", "", "POINT(139.7436 35.6926)"),
+    ("n3", "JP", "embassy", "", "", "Embassy of Japan", "", "+91 11 2687 6564", "", "https://www.in.emb-japan.go.jp/", "", "New Delhi", "POINT(77.1889 28.5950)"), ("n4", "JP", "consulate", "", "", "Consulate of Japan in Bengaluru", "", "", "+91 80 4064 9999", "", "", "Bengaluru", "POINT(77.5990 12.9790)"),
+    ("n5", "NL", "", "", "", "Ambassade van Nederland", "", "call us", "", "javascript:alert(1)", "", "", "POINT(77.1900 28.5960)"), ("n6", "IN", "embassy", "", "high_commission", "India House", "", "", "", "", "", "London", "POINT(-0.1180 51.5127)"),
+    ("n7", "XX", "embassy", "", "", "Embassy of Nowhere", "", "", "", "", "", "", "POINT(2 48)"), ("n8", "US", "liaison", "", "", "Some Liaison Office", "", "", "", "", "", "", "POINT(2 48)"), ("n9", "DE", "consulate", "honorary_consul", "", "Honorarkonsul der Bundesrepublik Deutschland", "", "", "", "", "", "", "POINT(135.77 35.01)"))), encoding="utf-8")
+# World Heritage: a landmark that has a kind, sites that have none (an old fortress listed as a settlement, a coast), a whole town, a prefecture, a part of a site
+(raw / "wikidata_heritage.csv").write_text("item,part,name,at,links\n" + "".join(f'http://www.wikidata.org/entity/{q},{p},{n},"{a}",{k}\n' for q, p, n, a, k in (("Q243", "", "Eiffel Tower", "POINT(2.294479 48.858296)", 190), ("Q90", "", "", "", 300),
+    ("Q272153", "", "Sigiriya", "POINT(80.759722 7.956944)", 66), ("Q212077", "", "Amalfi Coast", "POINT(14.6 40.633333)", 58), ("Q203197", "", "Kandy", "POINT(80.635 7.2964)", 89), ("Q120730", "", "Kyoto Prefecture", "POINT(135.43 35.25)", 108), ("Q20883", "1", "Mount Saint-Michel", "POINT(-1.511389 48.636111)", 13))), encoding="utf-8")
+(raw / "wikidata_countries.csv").write_text("item,country\n" + "".join(f"http://www.wikidata.org/entity/{q},{c}\n" for q, c in (("Q513", "Nepal"), ("Q513", "People's Republic of China"), ("Q1934736", "Pakistan"), ("Q1934736", "People's Republic of China"), ("Q5451", "Nepal"), ("Q5451", "Bhutan"), ("Q5451", "India"), *(("Q6583", c) for c in ("Algeria", "Chad", "Egypt", "Libya", "Mali", "Niger")))), encoding="utf-8")

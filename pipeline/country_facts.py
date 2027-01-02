@@ -164,6 +164,8 @@ def main(book: str, ne: str):
         if cc in tz:
             x, y = row.get("at") or have[cc].get("ll") or (0, 0)
             row["tz"] = min(tz[cc], key=lambda z: (z[1] - x) ** 2 + (z[2] - y) ** 2)[0]   # the capital's
+            if len(tz[cc]) > 1:   # the others: they tell where a phone is at home
+                row["zs"] = [z[0] for z in tz[cc] if z[0] != row["tz"]]
             if (n := offsets([z[0] for z in tz[cc]])) > 1:
                 row["tzn"] = n
         if cc in wd:
