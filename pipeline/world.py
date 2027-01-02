@@ -639,26 +639,13 @@ def switzerland_postcodes():
     """With Liechtenstein. The register has the areas of the codes and those of the named places, in two shapefiles."""
     import geopandas as gpd
     import build
-    f = build.fetch("ch_plz.zip", "https://data.geo.admin.ch/ch.swisstopo-vd.ortschaftenverzeichnis_plz/ortschaftenverzeichnis_plz/ortschaftenverzeichnis_plz_2056.shp.zip")
-    code, place = r"^(zip_?4?|plz_?4?|postleitzahl)$", r"^(name|langtext|ortschaft\w*|locality\w*|ortname)$"
-    zips, names, seen = None, None, {}
+    f, seen = build.fetch("ch_plz.zip", "https://data.geo.admin.ch/ch.swisstopo-vd.ortschaftenverzeichnis_plz/ortschaftenverzeichnis_plz/ortschaftenverzeichnis_plz_2056.shp.zip"), {}
     for n in sorted(x for x in zipfile.ZipFile(f).namelist() if x.lower().endswith(".shp")):
         g = gpd.read_file(f"/vsizip/{f}/{n}", engine="pyogrio")
-        seen[n] = list(g.columns)
-        if not g.geometry.geom_type.str.endswith("Polygon").any():
-            continue
-        if zips is None and pick(g, code, need=False):
-            zips = g
-        elif names is None and pick(g, place, need=False):
-            names = g
-    if zips is None:
-        raise KeyError(f"no areas with a postal code in {seen}")
-    label = pick(zips, place, need=False)
-    if not label and names is not None:   # the place in which the middle of the area lies
-        at = gpd.sjoin(gpd.GeoDataFrame(geometry=zips.geometry.representative_point(), crs=zips.crs), names[[pick(names, place), "geometry"]].set_axis(["label", "geometry"], axis=1).set_geometry("geometry"), predicate="within")
-        zips["label"] = at[~at.index.duplicated()]["label"]
-        label = "label"
-    return postcodes(zips, pick(zips, code), label, digits=4, country=lambda n: "Liechtenstein" if "9485" <= n <= "9498" else "Switzerland")
+        seen[n], code = list(g.columns), pick(g, r"^(zip_?4?|plz_?4?|postleitzahl)$", need=False)
+        if code and g.geometry.geom_type.str.endswith("Polygon").any():
+            return postcodes(g, code, digits=4, country=lambda n: "Liechtenstein" if "9485" <= n <= "9498" else "Switzerland")
+    raise KeyError(f"no areas with a postal code in {seen}")
 
 
 def norway_postcodes():
@@ -696,6 +683,21 @@ def finland_postcodes():
 
 
 # layer, file, country on the map, what one is called there, loader, areas expected, simplification in degrees, credit
+# Where the areas come without the name of a place: the one that GeoNames gives for the code (2: the place, 5: its district, 7: its municipality)
+POST_TOWNS = {"United States": (("US", "PR", "VI", "GU", "MP", "AS"), 2), "Canada": (("CA",), 2), "Netherlands": (("NL",), 2), "Spain": (("ES",), 7), "Mexico": (("MX",), 5), "Switzerland": (("CH", "LI"), 2)}
+
+
+def post_towns(codes, country: str) -> list:
+    import build
+    (ccs, column), names = POST_TOWNS[country], defaultdict(Counter)
+    with zipfile.ZipFile(build.fetch("geonames_postal.zip")) as z, z.open("allCountries.txt") as f:
+        for line in f:
+            if line[:2].decode() in ccs:
+                r = line.decode("utf-8").rstrip("\n").split("\t")
+                names[r[1]][(r[column] or r[2]).split(" (")[0].strip()] += 1
+    return [build.tidy(min(names[c], key=lambda n: (-names[c][n], len(n)))) if c in names else "" for c in codes]   # "Lausanne", not "Lausanne 25"
+
+
 AREAS = [
     ("pc", "world", "United States", "Congressional district", us_congress, 441, 0, "US Census Bureau (public domain)"),
     ("pc", "world", "United Kingdom", "UK Parliament constituency", uk_parliament, 650, 0.0003, "Office for National Statistics, Ordnance Survey (Open Government Licence v3.0)"),
@@ -761,6 +763,12 @@ def load_areas(only):
             low, high = expect if isinstance(expect, tuple) else (0.94 * expect, 1.06 * expect + 2)
             if not low <= len(g) <= high and not os.environ.get("WORLD_SAMPLE"):   # the sample (tests/make_world_sample.py) has a few of each
                 raise RuntimeError(f"{len(g)} areas, expected {low:.0f} to {high:.0f}")
+            if lid == "zip" and country in POST_TOWNS:
+                try:
+                    g["city"] = post_towns(g["name"], country)
+                    print(f"  {name}: {(g['city'] != '').sum()} with the name of a place")
+                except Exception as e:   # the codes do without
+                    print(f"::warning::{name}: no names of places: {why(e)}")
             g["kind"], g["country"] = kind, g["country"] if "country" in g else country   # Liechtenstein has Swiss postcodes, the Vatican Italian ones
             g.to_parquet(SRC / "new.parquet")
             (SRC / "new.parquet").replace(keep)

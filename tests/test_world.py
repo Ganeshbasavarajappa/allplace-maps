@@ -256,7 +256,7 @@ async def main():
             for q in ("WC1E 6BT", "wc1e", "wc1"):
                 r = await find(q); check(len(r) == 1 and r[0].startswith("WC1Postcode area") and "London West Central" in r[0], f"a postcode in the search: {q} → {r[:2]}")
             r = await find("1012 ab"); check(len(r) == 1 and "Netherlands" in r[0], f"a Dutch postcode: {r[:2]}")
-            for q, want in (("28013", "28013Postcode area Spain"), ("9490", "9490Postcode area Vaduz, Liechtenstein"), ("00120", "00120Postcode area Città del Vaticano, Vatican City"), ("84220", "84220Postcode area Gordes, France")):
+            for q, want in (("28013", "28013Postcode area Madrid, Spain"), ("06060", "06060Postcode area Cuauhtémoc, Mexico"), ("9490", "9490Postcode area Vaduz, Liechtenstein"), ("00120", "00120Postcode area Città del Vaticano, Vatican City"), ("84220", "84220Postcode area Gordes, France")):
                 r = await find(q); check(r and r[0] == want, f"a postcode of a country that has areas now: {r[:2]}")
             r = await find("京都1区"); check("Kyoto 1st district" in r[0], f"a constituency by its own name: {r[:1]}")
             # ---- an area opened from the search has its article too
@@ -283,8 +283,8 @@ async def main():
             t = await spot("koeln", "50.935,6.97", 12); check("Deutz" in t.split("\n")[0] and "Cologne Köln" in t and "Rural district\nRheinkreis" in t, f"a municipality, the city and the county around it, a row each: {t[:260]!r}")
             check(await pg.locator('#sheet a[href="https://e-justice.europa.eu/topics/registers-business-insolvency-land/land-registers-eu-countries/de_en"]').count() == 1, "a link to the land register in the EU")
             check("Köln I" in t and "50679" in t and "Postcode area (PLZ)" in t and "Köln ist mit" in t, "constituency, postcode area, and the German article when there is no English one")
-            for tag, at, want in (("gordes", "43.9119,5.2", "Postcode area (code postal)\n84220\nGordes · About 9,120 people\n"), ("milano", "45.47,9.19", "Postcode area (CAP)\n20121\nMilano - Brera · About 13,250 people\n"), ("madrid", "40.42,-3.705", "Postcode area (código postal)\n28013\nArea as of 2015\n"),
-                                  ("zocalo", "19.43,-99.133", "Postcode area (código postal)\n06060\n"), ("zurich", "47.37,8.555", "Postcode area (PLZ, NPA)\n8001\nZürich\n"), ("oslo", "59.91,10.745", "Postcode area (postnummer)\n0150\nOslo\n"), ("helsinki", "60.17,24.92", "Postcode area (postinumero)\n00100\nHelsinki keskusta"),
+            for tag, at, want in (("gordes", "43.9119,5.2", "Postcode area (code postal)\n84220\nGordes · About 9,120 people\n"), ("milano", "45.47,9.19", "Postcode area (CAP)\n20121\nMilano - Brera · About 13,250 people\n"), ("madrid", "40.42,-3.705", "Postcode area (código postal)\n28013\nMadrid · Area as of 2015\n"),
+                                  ("zocalo", "19.43,-99.133", "Postcode area (código postal)\n06060\nCuauhtémoc\n"), ("zurich", "47.37,8.555", "Postcode area (PLZ, NPA)\n8001\nZürich\n"), ("oslo", "59.91,10.745", "Postcode area (postnummer)\n0150\nOslo\n"), ("helsinki", "60.17,24.92", "Postcode area (postinumero)\n00100\nHelsinki keskusta"),
                                   ("stockholm", "59.33,18.07", "Also a constituency for the Riksdag (Stockholm, Skåne and Västra Götaland are split)"), ("amsterdam", "52.3731,4.8926", "All of it is one constituency for the House of Representatives")):
                 t = await spot(tag, at, 12, None); check(want in t, f"{tag}: {want!r}: {t[:700]!r}" if want not in t else f"{tag}: {want!r}")
             t = await spot("longyear", "78.22,15.63", 9, None); check("Storting" not in t and "Norway" in t, f"nobody votes for the Storting in Svalbard: {t[:160]!r}")
@@ -352,6 +352,8 @@ async def main():
             # constituencies that are sub-counties (Kenya) or sets of regencies (Indonesia), and where a region or two of them vote together
             t = await spot("nairobi-west", "-1.2870,36.7900", wait="#sheet .rows .row"); check("Dagoretti North" in t.split("County")[0] and "National Assembly constituency\nDagoretti North" in t and "Kilimani" not in t, f"a constituency of Kenya under its name of today: {t[:200]!r}")
             t = await spot("jakarta", "-6.1800,106.8300", wait="#sheet .rows .row"); check("House of Representatives constituency (dapil)\nJakarta II DKI Jakarta II" in t, f"a constituency of Indonesia: {t[:300]!r}")
+            t = await spot("gamla-stan", "59.3251,18.0711", wait="#sheet .rows .row"); check("Municipality\nStockholm" in t, f"an old town on an island that the outlines miss is in its district: {t[:240]!r}")
+            t = await spot("pattaya", "12.9236,100.8825", wait="#sheet .rows .row"); await pg.wait_for_timeout(600); t = await sheet(); check("\n20150\n" in t and "76130" not in t, f"not a postal code of the other side of the gulf: {t[:420]!r}")
             t = await spot("surulere", "6.5000,3.3500", wait="#sheet .rows .row"); check("Federal constituency\nSurulere I and II\n2 seats" in t, f"a constituency of Nigeria: {t[:300]!r}")
             for name, at, says in (("Espoo", "60.2055,24.6559", "Two constituencies for the Parliament: Helsinki"), ("Odense", "55.4038,10.4024", "Folketing: Funen and South Jutland"), ("Tartu", "58.3780,26.7290", "Two constituencies for the Riigikogu"),
                                    ("Akureyri", "65.6826,-18.0907", "Votes for the Althing with the constituency Northeast"), ("Mendi", "-6.1478,143.6573", "Also a constituency for the National Parliament (some were split in 2022)"), ("Port Moresby", "-9.4438,147.1803", "Three open electorates for the National Parliament"), ("Durban", "-29.8587,31.0218", "Also a constituency for the National Assembly (for half of its seats)")):

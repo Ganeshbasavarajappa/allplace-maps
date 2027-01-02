@@ -60,8 +60,10 @@ P = [("DE", "10557", "Berlin", "Land Berlin", 52.5244, 13.3647, "6"), ("DE", "10
      ("DE", "85661", "Forstinning", "Bavaria", 48.1667, 11.9167, "4", "Landkreis Ebersberg"),   # a village: never flagged
      ("FR", "75016", "Paris 16", "Île-de-France", 48.8600, 2.2850, "5"), ("FR", "75007", "Paris 07", "Île-de-France", 48.8548, 2.3115, "5"),   # the Eiffel Tower is nearer to the middle of its neighbour
      ("US", "10001", "New York", "New York", 40.7484, -73.9967, "4"), ("LK", "40000", "Jaffna", "Northern", 9.6615, 80.0255, "4"),
-     ("IN", "560001", "Bangalore GPO", "Karnataka", 12.98, 77.59, "4")]
-txt = "\n".join("\t".join([cc, code, place, a1, "", "", "", (rest or [""])[0], "", str(lat), str(lon), acc])
+     ("IN", "560001", "Bangalore GPO", "Karnataka", 12.98, 77.59, "4"), ("TH", "76130", "Tha Yang", "Phetchaburi", 12.9400, 100.9200, "4"), ("TH", "20150", "Bang Lamung", "Chon Buri", 12.9700, 100.9300, "4"),   # the first lies across the gulf
+     # the names of the places for the areas of pipeline/world.py
+     ("CH", "8001", "Zürich", "Kanton Zürich", 47.3667, 8.55, "6"), ("LI", "9490", "Vaduz", "Vaduz", 47.1415, 9.5215, "6"), ("ES", "28013", "Madrid", "Madrid", 40.4165, -3.7026, "4", "Madrid"), ("MX", "06060", "Centro (Área 5)", "Ciudad de México", 19.4342, -99.1386, "4", "", "Cuauhtémoc")]
+txt = "\n".join("\t".join([cc, code, place, a1, "", (rest + ["", ""])[1], "", (rest + ["", ""])[0], "", str(lat), str(lon), acc])
                 for cc, code, place, a1, lat, lon, acc, *rest in P)
 with zipfile.ZipFile(raw / "geonames_postal.zip", "w") as z:
     z.writestr("allCountries.txt", txt + "\n")

@@ -1108,20 +1108,26 @@ function tilePoints(L, z, x, y) {
 }
 // in Paris, Lyon and Marseille the number of the arrondissement ends the code: the Eiffel Tower is in 75007, though the middle of 75016 is nearer
 const byNumber = hits => { const m = hits.country?.props.iso2 === 'FR' && [hits.hood?.props.name, ...(hits.hood?.more || [])].map(n => /^(Paris|Lyon|Marseille)\D{1,3}(\d{1,2})\s*(er|e)\b/i.exec(n || '')).find(Boolean); return m ? { paris: '750', lyon: '690', marseille: '130' }[m[1].toLowerCase()] + m[2].padStart(2, '0') : ''; };
-async function nearestPostal(ll, iso2, want = '') {   // want: this code only
+async function nearestPostal(ll, iso2, want = '', state = null) {   // want: this code only
   const L = LAYERS.find(l => l.lookup === 'nearest');
   if (!L || !iso2 || iso2 === 'IN') return null;   // India has PIN code areas
   const codes = new Set([iso2, ...(POSTAL_ALSO[iso2] || [])]), MAX = 30;
   const z = L.tiles[1], t = MVT.tileAt(ll.lng, ll.lat, z), w = 40075 * Math.cos(ll.lat * Math.PI / 180) / 2 ** z;   // tile width, km
   // q (set by the build): 2 = a regular code; 1 = position estimated by GeoNames; 0 = a code for one organisation
   // (a court, a company) or a PO box. Take the nearest regular code; the others only if no regular code is near.
-  let best = null, any = null;
+  // A few codes have a wrong position (one of Phetchaburi in Pattaya, across the gulf): when the nearest is some way off and of another state, one of this state counts if it
+  // is less than twice as far. Not in a city: Buenos Aires and the province around it have one name.
+  let best = null, any = null, ours = null;
+  const names = [state?.name, state?.local].map(n => n && plain(n)).filter(Boolean), known = {};
+  const fits = p => (known[p.props.region || ''] ??= [plain(p.props.region)].some(r => r && names.some(n => r.startsWith(n) || n.startsWith(r))));
   const scan = async (dx, dy) => {
     for (const p of await tilePoints(L, z, t.x + dx, t.y + dy)) {
       if (!codes.has(p.props.cc) || (want && p.props.name !== want)) continue;
       const d = distKm(ll, p), h = { ...p, d, key: L.keys[0] };
       if (!any || d < any.d) any = h;
-      if ((p.props.q ?? 2) >= 2 && (!best || d < best.d)) best = h;
+      if ((p.props.q ?? 2) < 2) continue;
+      if (!best || d < best.d) best = h;
+      if ((!ours || d < ours.d) && fits(p)) ours = h;
     }
   };
   await scan(0, 0);
@@ -1131,7 +1137,7 @@ async function nearestPostal(ll, iso2, want = '') {   // want: this code only
     const edge = Math.hypot(dx ? ex[dx > 0 ? 1 : 0] : 0, dy ? ey[dy > 0 ? 1 : 0] : 0);
     if (edge < (best?.d ?? MAX)) await scan(dx, dy);
   }
-  const pick = best && best.d < MAX ? best : any;
+  const pick = best && best.d < MAX ? (best.d > 3 && ours && !fits(best) && ours.d < 2 * best.d ? ours : best) : any;
   return pick && pick.d < MAX ? pick : null;
 }
 
@@ -1437,6 +1443,11 @@ async function ashore(hits, lng, lat) {
     const f = await nearest(key, lng, lat, 20, p => !of || norm(id === 'state' ? p.country : p.name) === of);
     if (f) hits[id] = f;
   }
+  const s = hits.state?.props, c = hits.country?.props, key = BY.district?.keys.find(abroad);   // the old town of Stockholm, on its island: the nearest district of this state within 3 km
+  if (!hits.district && s && c && key && c.iso2 !== 'IN') {
+    const f = await nearest(key, lng, lat, 3, p => norm(p.country) === norm(c.name) && [s.name, s.local].some(n => plain(n) && plain(n) === plain(p.state)));
+    if (f) hits.district = f;
+  }
 }
 // the name of an area without the words that say what it is: "Kota Bogor" is Bogor, the city. As plain() in pipeline/build.py
 const WHAT = new Set('county district province provincia provincea provincie department departamento département departement municipality município municipio city region región prefecture governorate regency kota kabupaten raion rayon kreis landkreis stadt borough council division shi xian qu of de the'.split(' '));
@@ -1476,7 +1487,7 @@ async function showHere(ll, opts = {}) {
   const envP = surroundings(ll, map ? map.getZoom() : 16).catch(e => { console.warn('surroundings', e); return null; });
   const hits = await lookup(ll.lng, ll.lat);
   const iso2 = hits.country?.props.iso2, sure = byNumber(hits), own = sure && await nearestPostal(ll, iso2, sure).catch(() => null);
-  const post = hits.zip ? null : own || await nearestPostal(ll, iso2).catch(() => null);   // some countries have areas for their codes
+  const post = hits.zip ? null : own || await nearestPostal(ll, iso2, '', hits.state?.props).catch(() => null);   // some countries have areas for their codes
   if (post) hits.postal = { id: post.id, key: post.key, lng: post.lng, lat: post.lat, props: { ...post.props, km: own ? null : post.d } };
   if (opts.mine && hits.country) store.set('country', { iso2: hits.country.props.iso2, name: hits.country.props.name });   // for SOS
   if (my !== sheetSeq) return;
@@ -1582,12 +1593,12 @@ function rowHTML(id, h) {
   }
   if (id === 'ac' && p.pc) extra.push(`Lok Sabha: ${p.pc}`);
   if (id === 'pin' && p.office) extra.push(p.office);
+  if (id === 'zip' && p.city) extra.push(p.city);
   if (id === 'zip' && /^United States/.test(p.country)) extra.push('Area as drawn for the 2020 census; ZIP codes have changed in places since');
   if (['state', 'district'].includes(id) && p.within) extra.push(`In ${p.within}`);
   if (id === 'state' && /^[A-Z]{2}-[A-Z0-9]{1,3}$/.test(p.code)) extra.push(`ISO code ${p.code}`);
   if (id === 'district' && p.y) extra.push(`As drawn for ${p.y}: some borders have changed since`);
   if (id === 'country' && p.within) extra.push(`${{ 'Associated state': 'In free association with', 'Leased area': 'In' }[p.t] || 'Of'} ${p.within}`);
-  if (id === 'zip' && p.city) extra.push(p.city);
   if (['town', 'zip'].includes(id) && p.pop) extra.push(`About ${Number(p.pop).toLocaleString(NUM)} people`);
   if (['ac', 'school'].includes(id) && h.more?.length) extra.push(h.more.join(', '));
   if (id === 'pc' && p.seats) extra.push(`${p.seats} seats`);

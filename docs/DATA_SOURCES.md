@@ -31,6 +31,7 @@ Every dataset must be open, credited in the app (`attribution` in `config/layers
 | … Spain: postcode areas of 2015 | **CartoCiudad** (IGN), via `inigoflores/ds-codigos-postales` | GitHub, a file for each province | CC BY 4.0, scne.es | The card says "Area as of 2015" |
 | … Mexico: postcode areas | **Correos de México** (SEPOMEX), via `open-mexico/mexico-geojson` | GitHub, a file for each state | MIT (the collection) | |
 | … Switzerland and Liechtenstein: postcode areas | **swisstopo**, official register of places (`ch.swisstopo-vd.ortschaftenverzeichnis_plz`) | `data.geo.admin.ch` | Free to use, the source must be named | Renewed every month |
+| … names of the places for the postcode areas of the USA, Canada, Mexico, Spain, Switzerland and the Netherlands | **GeoNames** postal codes (`allCountries.zip`, as for the nearest code) | `download.geonames.org/export/zip` | CC BY 4.0 | The areas themselves come without names (`post_towns()`) |
 | … Norway: postcode areas | **Kartverket**, Postnummerområder | `nedlasting.geonorge.no` | CC BY 4.0 | |
 | … Finland: postcode areas | **Statistics Finland**, postal code areas of the newest year | WFS `geo.stat.fi`, `postialue:pno_<year>` | CC BY 4.0 | |
 | … South Africa: municipal wards (elections of 4 November 2026) | **Municipal Demarcation Board** | ArcGIS service `MDB_Wards_2026` of `oeoyTUJC8HEeYsRB` | Released for public use, also in applications, with credit to the MDB; the data itself may not be sold | |
