@@ -110,6 +110,8 @@ def sparql(name: str, query: str, pd, build):
             if code == "200":
                 break
             print(f"  {stem}: answer {code}", flush=True)
+            if code == "400":   # a mistake in the question: asking again doesn't help
+                break
         else:
             _refused = True
         if code == "200" and tmp.read_bytes()[:200].lstrip(b"\xef\xbb\xbf").startswith(b"item"):
@@ -200,7 +202,7 @@ def landmarks(pd, build):
         cl = lambda yes, more="": " ".join(["wd:" + c for k, _, cs in LANDMARKS if yes(k) for c in cs.split()] + more.split())
         s = sparql("size", f"""SELECT DISTINCT ?item ?m2 ?m WHERE {{ {{ {{ VALUES ?class {{ {cl(lambda k: k not in SMALL)} }} ?item wdt:P31/wdt:P279* ?class }} UNION {{ ?item wdt:P1435 wd:Q9259 }}
                 ?item p:P2046 ?s . ?s a wikibase:BestRank ; psn:P2046/wikibase:quantityAmount ?m2 . FILTER (?m2 >= 250000) }}
-            UNION {{ VALUES ?class {{ {cl(lambda k: k in LONG, "Q728937")} }} ?item wdt:P31/wdt:P279* ?class . ?item p:P2043 ?s . ?s a wikibase:BestRank ; psn:P2043/wikibase:quantityAmount ?m . FILTER (?m >= 800) }}
+            UNION {{ VALUES ?class {{ {cl(lambda k: k in LONG, "wd:Q728937")} }} ?item wdt:P31/wdt:P279* ?class . ?item p:P2043 ?s . ?s a wikibase:BestRank ; psn:P2043/wikibase:quantityAmount ?m . FILTER (?m >= 800) }}
             ?item wikibase:sitelinks ?links . FILTER (?links >= 5) }}""", pd, build)
         s = pd.DataFrame({"q": s["q"], "m2": pd.to_numeric(s["m2"], errors="coerce"), "m": pd.to_numeric(s["m"], errors="coerce")}).groupby("q").max()
         w["z"] = fitting(w["q"].map(s["m2"]), w["q"].map(s["m"]), w["lat"])
@@ -217,7 +219,9 @@ def landmarks(pd, build):
             print(f"::warning::landmarks left out, whose name is the same in every language: {type(e).__name__}: {e}")
             MISSING.append("same")
     print("landmarks without an English name:", len(bare), "| still without any:", int((w["name"] == "").sum()), "| World Heritage of no other kind:", int(w["only"].sum()), w[w["only"]].sort_values("n", ascending=False)["name"].head(40).tolist())
-    w = w[(w["name"] != "") & ~((w["k"] == "sight") & ~w["only"] & w["name"].str.contains(r"(?i)\b(?:station|airport)$"))].reset_index(drop=True)   # these have layers of their own
+    wrecks = (w["k"] == "ruins") & (w["n"] < 50) & w["name"].str.contains(r"^(?:Japanese|German|Italian|French|British|Soviet|Russian|Spanish|Turkish|Ottoman|Dutch|Austro-Hungarian) (?:battleship|battlecruiser|(?:heavy |light |auxiliary )?cruiser|destroyer|(?:escort )?aircraft carrier|submarine|torpedo boat|seaplane tender)\b")
+    print("wrecks of ships left out:", int(wrecks.sum()), w[wrecks]["name"].head(6).tolist())   # hundreds, which would fill the list for "Japan"; the Titanic and the wrecks that divers go to stay
+    w = w[~wrecks & (w["name"] != "") & ~((w["k"] == "sight") & ~w["only"] & w["name"].str.contains(r"(?i)\b(?:station|airport)$"))].reset_index(drop=True)   # these have layers of their own
     w["alt"], w["eng"] = "", ""
     try:
         famous, some, got = sorted(w["q"][(w["n"] >= KNOWN) | (w["h"] > 0)]), 4000, []   # by their numbers, some at a time: asked by kind, in one question, the service gave up
@@ -321,18 +325,25 @@ def missions(cities, pd, build):
     words = d["kind"] + " " + d["sub"] + " " + d["name"] + " " + d["en"]
     consul = d["kind"].str.contains("consul") & ~d["kind"].str.contains("embassy") | (d["kind"] == "") & words.str.contains("(?i)consul|konsul|cónsul")
     d["mk"] = np.where(consul, np.where(words.str.contains("(?i)honou?r|honor"), "h", "c"), "e")
+    # to the United Nations, the European Union and the like, in the languages of the cities that have those: no visas, no help. An embassy that is both stays one
+    un = (d["high"].str.contains(r"\b(?:mission|delegation|representation)") | d["kind"].str.contains("permanent|delegation|representation") | (d["name"] + " " + d["en"]).str.contains(
+        r"(?i)permanent (?:mission|representation|delegation|observer)|mission permanente|(?:représentation|délégation) permanente|ständige (?:vertretung|mission)|(?:misión|representación) permanente|rappresentanza permanente"
+        r"|permanente vertegenwoordiging|stała reprezentacja|united nations|nations unies|vereinten nationen|naciones unidas|nazioni unite|european union|union européenne|europäischen union|\b(?:UNO|ONU|UNESCO|NATO|OTAN|OECD|OCDE|OSCE|WTO)\b"))
+    d.loc[un & (d["mk"] == "e") & ~(d["name"] + " " + d["en"]).str.contains(r"(?i)\bembass|high commission|\bambass?ad|botschaft|embajad|ambasciat|посольств"), "mk"] = "m"
     d = d[d["kind"].str.contains("embassy|consul") | (d["kind"] == "") & words.str.contains("(?i)embass|ambas|embaj|botschaft|посольств|consul|konsul|high commission|大使|领事|領事|سفارة|elçili")].copy()
+
+    d = d[~(d["high"].str.contains("residence") | (d["name"] + " " + d["en"]).str.contains(r"(?i)\bresidence of the ambass|ambassador['’]?s? residence|résidence de l['’]ambass|\bresidenz des botsch"))].copy()   # where the ambassador lives
 
     def called(mk, of, sub, high, name, en):   # its English name, else "Consulate General of Japan"
         for n in (en, name):
             n = build.tidy(n.split(";")[0]).strip()
-            if 6 < len(n) <= 90 and re.search(r"(?i)\b(embassy|consulate|high commission|mission|commission|representati|office|nunciature)", n):
+            if 6 < len(n) <= 90 and re.search(r"(?i)\b(embassy|consulate|high commission|mission to|permanent mission|commission|representation|representative|office|nunciature)\b", n):
                 return n
-        what = "Honorary Consulate" if mk == "h" else ("Consulate General" if "general" in sub else "Consulate") if mk == "c" else "High Commission" if "high_commission" in high else "Embassy"
+        what = "Permanent Mission" if mk == "m" else "Honorary Consulate" if mk == "h" else ("Consulate General" if "general" in sub else "Consulate") if mk == "c" else "High Commission" if "high_commission" in high else "Embassy"
         return f"{what} of {'the ' if of in THE else ''}{cs[of]['n']}"
     local = d["name"].str.split(";").str[0]
     d["name"] = [called(*r) for r in zip(d["mk"], d["of"], d["sub"], d["high"], d["name"], d["en"])]
-    d["alt"] = [";".join(dict.fromkeys(x for x in (loc, f"{cs[of].get('dm') or cs[of]['n']} {'Embassy' if mk == 'e' else 'Consulate'}") if x and x != n)) for loc, of, mk, n in zip(local, d["of"], d["mk"], d["name"])]
+    d["alt"] = [";".join(dict.fromkeys(x for x in (loc, f"{cs[of].get('dm') or cs[of]['n']} {'Embassy' if mk == 'e' else 'Mission' if mk == 'm' else 'Consulate'}") if x and x != n)) for loc, of, mk, n in zip(local, d["of"], d["mk"], d["name"])]
     first = lambda *cols: d[list(cols)].apply(lambda r: next((x.strip() for x in r if x.strip()), ""), axis=1)
     tel, url = first("phone", "phone2").str.split(r"[;,/]").str[0].str.strip(), first("site", "site2").str.split(";").str[0].str.strip()
     d["tel"] = tel.where(tel.str.fullmatch(r"\+?[\d ().\-]{6,24}"), "")
@@ -356,13 +367,18 @@ def missions(cities, pd, build):
 
 
 def write_missions(g, build):
-    """missions/IN.json = {"JP": [[name, kind, longitude, latitude, phone, website, city], ...]}: where a country is represented, embassies first."""
+    """missions/IN.json = {"JP": [[name, kind, longitude, latitude, phone, website, city], ...]}: where a country is represented, embassies first, those
+    to the United Nations and the like last: they give no visas. An embassy is often mapped twice, as a house and as a point: within 3 km, the one without
+    phone number and website goes. kind: e embassy, c consulate, h honorary consulate, m mission to the United Nations or the like."""
     code = {c["m"]: c["c"] for c in json.loads((WEB / "countries.json").read_text(encoding="utf-8")) if c["m"]}
     top, out = defaultdict(lambda: defaultdict(list)), OUT / "missions"
     d = g[g["k"] == "embassy"]
-    for r in d.assign(o=d["mk"].map({"e": 0, "c": 1, "h": 2}), less=(d["tel"] == "").astype(int)).sort_values(["o", "less", "town"], kind="stable").to_dict("records"):
+    for r in d.assign(o=d["mk"].map({"e": 0, "c": 1, "h": 2, "m": 3}), less=(d["tel"] == "").astype(int) + (d["url"] == "")).sort_values(["o", "less", "town"], kind="stable").to_dict("records"):
         host = code.get(r["country"])
         if host and host != r["of"]:
+            twice = r["mk"] == "e" and not r["tel"] and not r["url"] and any(x[1] == "e" and abs(x[3] - r["lat"]) < 0.027 and abs(x[2] - r["lon"]) < 0.035 for x in top[r["of"]][host])
+            if twice:
+                continue
             top[r["of"]][host].append([r["name"], r["mk"], round(r["lon"], 5), round(r["lat"], 5), r["tel"], r["url"], r["town"]])
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir()
@@ -604,7 +620,7 @@ def claimed(g, pd, build):
 
 
 def towns_too(d, build):
-    """Which of the places that are known for World Heritage alone are whole towns (Kandy, Hội An): the search has those as the towns that they are."""
+    """Which of the places that are known for World Heritage alone, or as a tourist attraction (Lyon), are whole towns (Kandy, Hội An): the search has those as the towns that they are."""
     cell, towns = 0.15, defaultdict(set)
     c = d[d["k"] == "city"]
     for x, y, n, a in zip(c["lon"], c["lat"], c["name"], c["ascii"]):
@@ -612,7 +628,8 @@ def towns_too(d, build):
 
     def near(x, y, names):
         return any(towns.get((int(x // cell) + i, int(y // cell) + j), set()) & names for i in (-1, 0, 1) for j in (-1, 0, 1))
-    return [bool(o) and near(x, y, {build.norm(t) for t in (n, *str(e).split(";")) if t}) for o, x, y, n, e in zip(d["only"], d["lon"], d["lat"], d["name"], d["eng"])]
+    # a sight by its own name alone: Los Alamos National Laboratory is called "Los Alamos" as well
+    return [bool(o or s) and near(x, y, {build.norm(t) for t in (n, *(str(e).split(";") if o else ())) if t}) for o, s, x, y, n, e in zip(d["only"], (d["k"] == "sight") & (d["src"] == -1), d["lon"], d["lat"], d["name"], d["eng"])]
 
 
 def file_key(name: str) -> str:   # as areaKey() in app.js: one source writes "Jammu & Kashmir", another "Jammu and Kashmir"
@@ -623,16 +640,16 @@ def file_key(name: str) -> str:   # as areaKey() in app.js: one source writes "J
 def write_sights(g, build):
     """The best-known places of every country and state, and of India's districts, for their cards: sights/JP.json = {"": [...], "Kyoto Prefecture": [...]};
     India has a file for each state too, with its districts: sights/IN-karnataka.json. A place = [name, kind, longitude, latitude, fid, Wikidata number, importance, zoom if known].
-    A town on the World Heritage list has an article in every language, as any town: that counts for a fifth."""
+    A town has an article in every language, as any town, and so has an island as large as a province: that counts for a fifth."""
     d = g[~g["k"].isin(["city", "embassy", "region", "river", "canal", "pass", "uni", "stadium", "market", "camp", "boat"])]
-    worth = np_select(d["src"].values == -1, d["n"].values / np_select(d["twin"].values, 5, 1), np_select(d["src"].values == 3, 30, 4 - d["i"].values))   # landmarks: languages; others: a little
+    worth = np_select(d["src"].values == -1, d["n"].values / np_select(d["twin"].values | ((d["k"] == "island") & (d["z"] > 0) & (d["z"] < 6.7)).values, 5, 1), np_select(d["src"].values == 3, 30, 4 - d["i"].values))   # landmarks: languages; others: a little
     d = d.assign(w=worth).sort_values(["w", "i"], ascending=[False, True], kind="stable")
     code, top = {c["m"]: c["c"] for c in json.loads((WEB / "countries.json").read_text(encoding="utf-8")) if c["m"]}, defaultdict(lambda: defaultdict(list))
 
     def put(file, part, r, most):
-        have = top[file][part]
-        if len(have) < most and sum(x[1] == r["k"] for x in have) < max(3, most // 3):   # not ten churches
-            have.append([build.tidy(r["name"]), r["k"], round(r["lon"], 4), round(r["lat"], 4), int(r["fid"]), int(r["q"]), int(r["i"]), *([r["z"]] if r["z"] else [])])
+        have, k = top[file][part], "city" if r["twin"] else r["k"]
+        if len(have) < most and sum(x[1] == k for x in have) < max(3, most // 3):   # not ten churches
+            have.append([build.tidy(r["name"]), k, round(r["lon"], 4), round(r["lat"], 4), int(r["fid"]), int(r["q"]), int(r["i"]), *([r["z"]] if r["z"] else [])])
     for r in d.to_dict("records"):
         for country in str(r["country"]).split(" / "):
             c = code.get(country)

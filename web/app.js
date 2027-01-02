@@ -1962,7 +1962,7 @@ async function search(text) {
   // sound-alikes help when the name was not found; when it was, a few are enough
   const hit = out.some(r => !r._sound && exact(r) && level(r) < 2), typedN = out.filter(r => !r._sound).length;
   let left = hit ? 3 : typedN >= 8 ? 6 : 40;
-  const res = oncePerPlace(out).filter(r => !r._sound || (!(hit && r._sound === 2) && left-- > 0)).slice(0, 40);   // Karnataka was found: no Korint Kanalı
+  const res = oncePerPlace(out).filter(r => !r._sound || (!(hit && (r._sound === 2 || r._off)) && left-- > 0)).slice(0, 40);   // Karnataka was found: no Korint Kanalı
   if (map && map.getZoom() >= 12 && [...nq].length >= 3 && !/^\d+$/.test(nq)) {   // shops, hotels, bus stops around the middle of the map: after the best few
     const near = await nearNamed(nq).catch(() => []);
     res.splice(typedN < 5 ? typedN : 3, 0, ...near.slice(0, typedN < 5 ? 8 : 4));
@@ -2080,6 +2080,10 @@ const addrNone = res => `<li class="empty">${res ? 'No street or address found. 
 const ADDR_FROM = '<li class="empty from">Streets and addresses: © OpenStreetMap contributors</li>';
 const kindOf = r => (r.l === 'town' && r.i <= 1 ? 'City' : called(r.l, r.v));   // i: 0 = a million people, 1 = 100,000
 const tagOf = r => (r.l === 'spot' ? { label: KIND[r.k]?.[0] || 'Place', color: KIND[r.k]?.[3] || '#334155' } : r.l === '_osm' ? { label: osmKind(r.poi.props), color: OSM.color } : BY[r.l] ? { label: kindOf(r), color: BY[r.l].color } : SPOT);
+function nameIn(r, typed) {   // another name of a place with its own in brackets; "Sea of Japan", not "Japanse Zee (Sea of Japan)", if its own has the typed words too
+  const q = norm(String(typed || '').split(',')[0]), w = (r.d || '').split(/[^\p{L}\p{N}'’]+/u);
+  return !r.d ? r.n : q && w.some((_, i) => norm(w.slice(i).join('')).startsWith(q)) ? r.d : `${r.n} (${r.d})`;
+}
 function setupSearch() {
   const input = $('#q'), ul = $('#results');
   let list = [], cur = -1, timer, seq = 0;
@@ -2087,7 +2091,7 @@ function setupSearch() {
   const line = (r, i) => {
     if (r.go) return `<li role="option" class="more" data-i="${i}" aria-selected="${i === cur}">${ICON.near}<span>${esc(r.n)}<small>${esc(r.p)}</small></span></li>`;
     const L = tagOf(r);
-    return `<li role="option" data-i="${i}" aria-selected="${i === cur}">${esc(r.d ? `${r.n} (${r.d})` : r.n)}<span class="tag" style="background:${L.color}">${esc(L.label)}</span><small>${esc(r.p)}</small></li>`;
+    return `<li role="option" data-i="${i}" aria-selected="${i === cur}">${esc(nameIn(r, input.value))}<span class="tag" style="background:${L.color}">${esc(L.label)}</span><small>${esc(r.p)}</small></li>`;
   };
   const render = () => {
     if (!list.some(r => !r.go)) { ul.innerHTML = `<li class="empty">No matches. Try another spelling, or add a district after a comma: “Hosur, Krishnagiri”.${map && map.getZoom() < 12 ? ' For a shop, hotel or bus stop, zoom in to its town first, or use Nearby.' : ''}</li>${list.map(line).join('')}`; ul.hidden = false; return; }
@@ -3294,7 +3298,7 @@ function tideHTML({ tide: t, wave: w }, land, us) {
   const len = m => `${m < 0 ? '−' : '+'}${Math.abs(us ? m * 3.2808 : m).toFixed(1)} ${us ? 'ft' : 'm'}`, waves = land && w ? `Waves about ${w.h.toFixed(1)} m${w.water != null ? `, water ${Math.round(w.water)} °C` : ''} · ` : '';
   if (t.range < 0.3) return plainRow('#0369a1', 'Tide', 'Hardly any', `${waves}The sea rises and falls by less than ${us ? 'a foot' : '30 cm'} here`);
   return htmlRow('#0369a1', 'Tide', t.next.map(x => `${x.high ? 'High' : 'Low'} water ${x.day ? `${x.day} ` : ''}${x.time}, ${len(x.m)}`).join('<br>'),
-    `${waves}Heights from the middle level of the sea. From a model of the oceans: in harbours and river mouths the times can differ by an hour. Not for navigation`);
+    `${waves}Heights from the average level of these days. From a model of the oceans: in harbours and river mouths the times can differ by an hour. Not for navigation`);
 }
 function weekHTML(w, us) {   // the next six days; degrees as people there count them
   const deg = c => (us ? Math.round(c * 1.8 + 32) : c), name = (d, style) => new Date(`${d}T12:00Z`).toLocaleDateString('en-GB', { weekday: style, timeZone: 'UTC' });
@@ -3392,7 +3396,7 @@ async function nearestMission(hits, ll) {   // for SOS: the nearest office of th
   if (!cc || (!home && firstZone === ZONE)) return null;   // never abroad as far as we know
   await countries();   // for the word "Indian"
   const mine = homeCode(await countryFacts(), true), own = mine && mine !== cc ? (await missionsOf(mine))?.[cc] : null;
-  const m = (own || []).filter(x => x[4] && x[1] !== 'h').sort((a, b) => distKm(ll, { lng: a[2], lat: a[3] }) - distKm(ll, { lng: b[2], lat: b[3] }))[0];
+  const m = (own || []).filter(x => x[4] && x[1] !== 'h' && x[1] !== 'm').sort((a, b) => distKm(ll, { lng: a[2], lat: a[3] }) - distKm(ll, { lng: b[2], lat: b[3] }))[0];
   return m ? { of: mine, name: m[0], tel: m[4], town: m[6], km: distKm(ll, { lng: m[2], lat: m[3] }) } : null;
 }
 function rateText(c, money, all) {   // ["100 JPY = 57.5 INR", "1 INR = 1.74 JPY · 1 Jan"]
@@ -3600,7 +3604,7 @@ function setupDir() {
   const start = () => [...(dir[other()]?.mine ? [] : [{ go: 'mine', n: 'My location', p: 'Uses GPS' }]), ...(map ? [{ go: 'map', n: 'Choose on the map', p: 'Tap the exact spot' }] : []),
     ...store.get('saved', []).slice(0, 4).map(s => ({ n: s.name, p: `Saved · ${s.sub || ''}`, end: { name: s.name, ll: { lng: s.lng, lat: s.lat } } }))];
   const render = () => {
-    ul.innerHTML = list.length ? list.map((r, i) => `<li role="option" id="dOpt${i}" data-i="${i}" aria-selected="${i === cur}"${r.go === 'addr' ? ' class="more"' : ''}>${r.go ? ICON[{ mine: 'pin', map: 'flag', addr: 'near' }[r.go]] : ''}<span>${esc(r.d ? `${r.n} (${r.d})` : r.n)}${r.l ? `<span class="tag" style="background:${tagOf(r).color}">${esc(tagOf(r).label)}</span>` : ''}<small>${esc(r.p || '')}</small></span></li>`).join('') + (list.some(r => r.addr) ? ADDR_FROM : '')
+    ul.innerHTML = list.length ? list.map((r, i) => `<li role="option" id="dOpt${i}" data-i="${i}" aria-selected="${i === cur}"${r.go === 'addr' ? ' class="more"' : ''}>${r.go ? ICON[{ mine: 'pin', map: 'flag', addr: 'near' }[r.go]] : ''}<span>${esc(nameIn(r, endInput(dir.field)?.value))}${r.l ? `<span class="tag" style="background:${tagOf(r).color}">${esc(tagOf(r).label)}</span>` : ''}<small>${esc(r.p || '')}</small></span></li>`).join('') + (list.some(r => r.addr) ? ADDR_FROM : '')
       : '<li class="empty">No matches. Try another spelling, or choose the spot on the map.</li>';
     ul.hidden = false;
     const box = endInput(dir.field);

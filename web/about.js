@@ -205,13 +205,13 @@ function tides(hourly, shift = 0, now = Date.now()) {   // {next: [{high, m, tim
   const all = hourly?.sea_level_height_msl || [], first = all.findIndex(x => x != null), rest = first < 0 ? [] : all.slice(first), end = rest.findIndex(x => x == null), v = end < 0 ? rest : rest.slice(0, end);
   const from = Date.parse(`${hourly?.time?.[first]}Z`), at = Math.max(0, Math.floor((now - from) / 36e5)), day = v.slice(at, at + 25);
   if (!(from > 0) || day.length < 25) return null;
-  const turns = [];
+  const turns = [], mean = v.reduce((a, x) => a + x, 0) / v.length;   // the model's zero can lie half a metre beside the water of these days
   for (let i = 1, j; i < v.length - 1; i = j + 1) {
     for (j = i; v[j + 1] === v[i];) j++;   // hours with the same level: the turn is in the middle of them, if it is one
     const [a, b, c] = [v[i - 1], v[i], v[j + 1]], high = b > a && b > c;
     if (c == null || (!high && !(b < a && b < c))) continue;
     const x = j > i ? (j - i) / 2 : (a - c) / (2 * (a - 2 * b + c));   // else the top of the parabola through the three
-    turns.push({ high, at: from + (i + x) * 36e5, m: j > i ? b : b - (a - c) * x / 4 });
+    turns.push({ high, at: from + (i + x) * 36e5, m: (j > i ? b : b - (a - c) * x / 4) - mean });
   }
   for (let i = 1; i < turns.length;) if (Math.abs(turns[i].m - turns[i - 1].m) < 0.05) { turns.splice(i - 1, 2); i = Math.max(1, i - 1); } else i++;   // a ripple, not a tide
   const say = t => new Date(Math.round(t / 3e5) * 3e5 + shift * 1000).toISOString(), today = new Date(now + shift * 1000).toISOString().slice(0, 10);
