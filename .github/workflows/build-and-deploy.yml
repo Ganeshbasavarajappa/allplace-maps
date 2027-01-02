@@ -112,15 +112,15 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/world
-          key: world-${{ hashFiles('pipeline/world.py', 'pipeline/requirements.txt') }}-${{ steps.ver.outputs.abroad }}-${{ steps.ver.outputs.month }}-${{ github.run_id }}
+          key: world-${{ hashFiles('pipeline/world.py', 'pipeline/seats.py', 'pipeline/requirements.txt') }}-${{ steps.ver.outputs.abroad }}-${{ steps.ver.outputs.month }}-${{ github.run_id }}
           restore-keys: |
-            world-${{ hashFiles('pipeline/world.py', 'pipeline/requirements.txt') }}-${{ steps.ver.outputs.abroad }}-${{ steps.ver.outputs.month }}-
+            world-${{ hashFiles('pipeline/world.py', 'pipeline/seats.py', 'pipeline/requirements.txt') }}-${{ steps.ver.outputs.abroad }}-${{ steps.ver.outputs.month }}-
             world-
 
       - name: Decide whether to make the world data again
         id: abroad
         run: |
-          fresh=${{ startsWith(steps.world.outputs.cache-matched-key, format('world-{0}-{1}-{2}-', hashFiles('pipeline/world.py', 'pipeline/requirements.txt'), steps.ver.outputs.abroad, steps.ver.outputs.month)) }}
+          fresh=${{ startsWith(steps.world.outputs.cache-matched-key, format('world-{0}-{1}-{2}-', hashFiles('pipeline/world.py', 'pipeline/seats.py', 'pipeline/requirements.txt'), steps.ver.outputs.abroad, steps.ver.outputs.month)) }}
           again=${{ inputs.rebuild || false }}
           if [ "${{ github.event_name }}" = schedule ] && grep -q '"partial": true' build/world/info.json 2>/dev/null; then again=true; fi
           if [ "$fresh" = true ] && [ "$again" = false ]; then echo "build=no"; else echo "build=yes"; fi >> "$GITHUB_OUTPUT"
@@ -216,7 +216,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: build/world
-          key: world-${{ hashFiles('pipeline/world.py', 'pipeline/requirements.txt') }}-${{ steps.ver.outputs.abroad }}-${{ steps.ver.outputs.month }}-${{ github.run_id }}
+          key: world-${{ hashFiles('pipeline/world.py', 'pipeline/seats.py', 'pipeline/requirements.txt') }}-${{ steps.ver.outputs.abroad }}-${{ steps.ver.outputs.month }}-${{ github.run_id }}
 
       - name: Collect the build report
         if: always()

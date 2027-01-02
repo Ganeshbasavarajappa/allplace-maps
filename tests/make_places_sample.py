@@ -71,7 +71,7 @@ print("ok")
 import io, zipfile
 R = [("Belgrade", "Belgrade", "Beograd,Belgrad,Београд,Belgrado,Beogradi,Belgrad stad,बेलग्रेड", 44.804, 20.4651, "P", "PPLC", "RS", 1273651, ""), ("Mumbai", "Mumbai", "Bombay,Bombai,Mumbay,मुंबई", 19.0728, 72.8826, "P", "PPLA", "IN", 12691836, ""),
      ("Kolar", "Kolar", "Kolar,Kolara", 13.1377, 78.1299, "P", "PPL", "IN", 138462, ""), ("Springfield", "Springfield", "Спрингфилд,si pu lin fei er de", 39.80, -89.65, "P", "PPLA", "US", 114394, ""),
-     ("Smallville", "Smallville", "", 44.9, 20.9, "P", "PPL", "RS", 300, ""), ("Kandy", "Kandy", "Mahanuwara", 7.2955, 80.6356, "P", "PPLA", "LK", 111701, ""), ("Sagara", "Sagara", "", 14.1667, 75.0333, "P", "PPL", "IN", 54550, ""),
+     ("Smallville", "Smallville", "", 44.9, 20.9, "P", "PPL", "RS", 300, ""), ("Kandy", "Kandy", "Mahanuwara", 7.2955, 80.6356, "P", "PPLA", "LK", 111701, ""), ("Kumamoto", "Kumamoto", "熊本市", 32.80589, 130.69181, "P", "PPLA", "JP", 738000, ""), ("Carthage", "Carthage", "Karthago", 36.8545, 10.3306, "P", "PPL", "TN", 24216, ""), ("Sagara", "Sagara", "", 14.1667, 75.0333, "P", "PPL", "IN", 54550, ""),
      ("Jog Falls", "Jog Falls", "Gersoppa Falls,Joga,Jog Waterfall,Gerosoppa", 14.2294, 74.8125, "H", "FLLS", "IN", 0, ""), ("Nandi Hills", "Nandi Hills", "Nandidurg", 13.3702, 77.6835, "T", "MT", "IN", 0, "1478"),
      ("Mount Everest", "Mount Everest", "Sagarmatha,Chomolungma,Everest,Qomolangma,Monte Everest,Mont Everest,Everestas", 27.98791, 86.92529, "T", "PK", "NP", 0, "8848"), ("Knob", "Knob", "", 40.1, -80.2, "T", "MT", "US", 0, "300"),
      ("Kolar Betta", "Kolar Betta", "", 13.145, 78.10, "T", "HLL", "IN", 0, "1200"), ("Palar", "Palar", "Palar River,Palar Nadi,Palaru", 13.10, 78.20, "H", "STM", "IN", 0, "")]
@@ -90,7 +90,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
 import spots
 L = {"tower": [("Q243", "Eiffel Tower", "POINT(2.294479 48.858296)", 190)], "peak": [("Q513", "Mount Everest", "POINT(86.925 27.988056)", 230), ("Q1934736", "Mintaka Pass", "POINT(74.85 37.0083)", 14), ("Q520", "Olympus Mons", "<http://www.wikidata.org/entity/Q111> Point(226.2 18.65)", 90)],
      "temple": [("Q6426597", "Kolaramma Temple", "POINT(78.1291 13.1341)", 5)], "museum": [("Q19675", "Louvre Museum", "POINT(2.335833 48.861111)", 160), ("Q5", "Nowhere Museum", "", 9), ("Q10285", "Colosseum", "POINT(12.492269 41.890169)", 150), ("Q11", "Closed Museum", "POINT(2.36 48.87)", 9)],
-     "ruins": [("Q10285", "Colosseum", "POINT(12.492269 41.890169)", 150), ("Q676203", "Machu Picchu", "POINT(-72.545556 -13.163333)", 140), ("Q10288", "Parthenon", "POINT(23.726592 37.971532)", 130), ("Q1149210", "Japanese destroyer Asashio", "POINT(148.25 -7.25)", 13), ("Q25173", "RMS Titanic", "POINT(-49.947 41.7325)", 170)],
+     "ruins": [("Q10285", "Colosseum", "POINT(12.492269 41.890169)", 150), ("Q676203", "Machu Picchu", "POINT(-72.545556 -13.163333)", 140), ("Q10288", "Parthenon", "POINT(23.726592 37.971532)", 130), ("Q1149210", "Japanese destroyer Asashio", "POINT(148.25 -7.25)", 13), ("Q25173", "RMS Titanic", "POINT(-49.947 41.7325)", 170), ("Q6343", "Carthage", "POINT(10.3233 36.8528)", 130)],
+     "fort": [("Q199889", "Kumamoto", "POINT(130.707778 32.803056)", 97)],   # a castle town
      "island": [("Q17", "Japan", "POINT(138.25 36.2)", 300)],
      "monument": [("Q214619", "The Little Mermaid", "POINT(12.599278 55.692861)", 84)], "nature": [("Q177380", "Cape of Good Hope", "POINT(18.471944 -34.358056)", 80)],
      "sight": [("Q548679", "Marina Bay Sands", "POINT(103.860556 1.282778)", 45), ("Q9", "Great Old Station", "POINT(2.37 48.84)", 40), ("Q180901", "", "POINT(4.341389 50.895)", 70)],   # the Atomium: no name of its own in English

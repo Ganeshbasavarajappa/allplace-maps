@@ -27,6 +27,7 @@ pipeline/search_index.py   spelling-tolerant search: renamed-place rows and the 
 pipeline/pack.py          last deploy step: gzips web/search and web/shapes in place; above 985 MB it leaves out the files for downloads, a layer at a time (the app takes those borders from the tiles), and it fails the deploy over 1 GB
 pipeline/spots.py          named places: `build` (cached apart from the borders) and `merge` (every deploy, before world.py merge)
 pipeline/world.py          towns, constituencies, wards, postcode areas outside India: `build` (own cache, build/world) and `merge` (every deploy, after spots.py, before search_index.py)
+pipeline/seats.py          lists for world.py: the districts that make up each constituency of Indonesia and Nigeria
 pipeline/tilehead.py       `bounds` in build.json: where each tile file reaches, so the app opens only files that cover the place
 pipeline/countries.py      web/countries.json (committed): facts for the country cards and the quiz
 pipeline/country_facts.py  web/country_facts.json (committed): more facts, from the last CIA World Factbook; plug types and voltage come with spots.py (web/power.json, made in CI)

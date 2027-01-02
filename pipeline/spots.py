@@ -620,16 +620,21 @@ def claimed(g, pd, build):
 
 
 def towns_too(d, build):
-    """Which of the places that are known for World Heritage alone, or as a tourist attraction (Lyon), are whole towns (Kandy, Hội An): the search has those as the towns that they are."""
-    cell, towns = 0.15, defaultdict(set)
+    """Which of the landmarks are whole towns: those known for World Heritage alone (Kandy, Hội An), as a tourist attraction (Lyon), or as a castle town or a Roman city (Kumamoto,
+    Cologne; of 50,000 people or more, since the ruins of Carthage lie in a small town of that name, and no World Heritage: Taxila). The search has those as the towns that they are."""
+    cell, towns, large = 0.15, defaultdict(set), defaultdict(set)
     c = d[d["k"] == "city"]
-    for x, y, n, a in zip(c["lon"], c["lat"], c["name"], c["ascii"]):
-        towns[int(x // cell), int(y // cell)] |= {build.norm(n), build.norm(a)}
+    for x, y, n, a, p in zip(c["lon"], c["lat"], c["name"], c["ascii"], c["pop"]):
+        for group in (towns, large) if p >= 50_000 else (towns,):
+            group[int(x // cell), int(y // cell)] |= {build.norm(n), build.norm(a)}
 
-    def near(x, y, names):
-        return any(towns.get((int(x // cell) + i, int(y // cell) + j), set()) & names for i in (-1, 0, 1) for j in (-1, 0, 1))
-    # a sight by its own name alone: Los Alamos National Laboratory is called "Los Alamos" as well
-    return [bool(o or s) and near(x, y, {build.norm(t) for t in (n, *(str(e).split(";") if o else ())) if t}) for o, s, x, y, n, e in zip(d["only"], (d["k"] == "sight") & (d["src"] == -1), d["lon"], d["lat"], d["name"], d["eng"])]
+    def near(group, x, y, names):
+        return any(group.get((int(x // cell) + i, int(y // cell) + j), set()) & names for i in (-1, 0, 1) for j in (-1, 0, 1))
+    # by its own name alone: Los Alamos National Laboratory is called "Los Alamos" as well
+    group = [towns if o or (k == "sight" and s == -1) else large if k in ("fort", "ruins") and s == -1 and not h else None for o, k, s, h in zip(d["only"], d["k"], d["src"], d["h"])]
+    yes = [g is not None and near(g, x, y, {build.norm(t) for t in (n, *(str(e).split(";") if o else ())) if t}) for g, o, x, y, n, e in zip(group, d["only"], d["lon"], d["lat"], d["name"], d["eng"])]
+    print("castle towns and the like:", [n for n, g, t in zip(d["name"], group, yes) if t and g is large])
+    return yes
 
 
 def file_key(name: str) -> str:   # as areaKey() in app.js: one source writes "Jammu & Kashmir", another "Jammu and Kashmir"

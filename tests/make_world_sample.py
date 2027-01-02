@@ -14,6 +14,7 @@ import shapely
 import shapely.affinity
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
+import seats
 import world
 
 raw = Path(sys.argv[1]); raw.mkdir(parents=True, exist_ok=True)
@@ -115,9 +116,14 @@ put("jp_districts.geojson", features([({"prefectureCode": "26", "districtNumber"
 adm = lambda rows: features([({"shapeName": n, "shapeGroup": "", "shapeType": "ADM2"}, g) for n, g in rows])
 put("gb_KEN_ADM1.geojson", adm([("Nairobi", box(36.65, -1.45, 37.1, -1.16))]))
 put("gb_KEN_ADM2.geojson", adm([("Kilimani", box(36.76, -1.32, 36.81, -1.27)), ("Westlands", box(36.76, -1.27, 36.81, -1.2)), ("Kabete", box(36.68, -1.27, 36.76, -1.2))]))
-units = [u.strip() for x in world.ID_DAPIL.strip().splitlines() for u in x.split(": ")[1].split(",")]
+units = [u.strip() for x in seats.INDONESIA.strip().splitlines() for u in x.split(": ")[1].split(",")]
 jakarta = {"Kota Jakarta Pusat": box(106.79, -6.22, 106.88, -6.14), "Kota Jakarta Selatan": box(106.74, -6.37, 106.88, -6.22), "Kota Jakarta Timur": box(106.88, -6.37, 106.98, -6.16)}
 put("gb_IDN_ADM2.geojson", adm([(u, jakarta.get(u) or box(96 + i % 40, -10 + i // 40, 96.1 + i % 40, -9.9 + i // 40)) for i, u in enumerate(units)] + [("Danau", box(99.5, 2.5, 99.6, 2.6))]))
+# Nigeria: each state a box with its areas as small squares in it; Lagos and its Surulere in their place
+ng = {s: [u for one in rest.split("; ") for u in one.split("=")[-1].split("+")] for s, rest in (x.split(": ") for x in seats.NIGERIA.strip().splitlines())}
+at = {s: (3.0, 6.3) if s == "Lagos" else (30 + 2 * (i % 8), 10 + 2 * (i // 8)) for i, s in enumerate(ng)}
+put("gb_NGA_ADM1.geojson", adm([(s.replace("Federal Capital", "Abuja Federal Capital"), box(x, y, x + 1.5, y + 1.5)) for s, (x, y) in at.items()]))
+put("gb_NGA_ADM2.geojson", adm([(u, box(3.33, 6.48, 3.37, 6.52) if (s, u) == ("Lagos", "Surulere") else box(at[s][0] + 0.1 * (i % 9), at[s][1] + 0.4 + 0.1 * (i // 9), at[s][0] + 0.1 * (i % 9) + 0.08, at[s][1] + 0.48 + 0.1 * (i // 9))) for s, us in ng.items() for i, u in enumerate(us)]))
 gpd.GeoDataFrame({"P_name": ["กรุงเทพมหานคร"] * 6, "CONS_no": range(1, 7)}, geometry=[box(100.48 + i * 0.03, 13.72, 100.51 + i * 0.03, 13.78) for i in range(6)], crs=4326).to_file(raw / "th_2569.shp", encoding="utf-8")
 put("uk_postcodes.geojson", features([({"district": "WC1", "area": "WC", "area_name": "London West Central", "places": "Bloomsbury; King's Cross"}, box(-0.135, 51.515, -0.11, 51.535))]))
 put("abs.json", {"folders": ["ASGS2016", "ASGS2021", "ASGS2025", "Census2021"]})

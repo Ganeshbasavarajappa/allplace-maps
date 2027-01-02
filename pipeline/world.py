@@ -400,94 +400,6 @@ def thailand():
     return table(g, name=[f"{TH[p]} constituency {n}" for p, n in zip(th, no)], local=local, alt=local, state=[TH[p] for p in th], key=local)
 
 
-# Indonesia's 84 constituencies (dapil) for the House of Representatives, each a set of whole regencies and cities: law 7/2017 with its change of 2022, and
-# regulation 6/2023 of the election commission. The names are those of the outlines (Mamuju Utara is Pasangkayu today).
-ID_DAPIL = """
-Aceh I: Kota Banda Aceh, Kota Sabang, Aceh Besar, Pidie, Pidie Jaya, Simeulue, Aceh Singkil, Kota Subulussalam, Aceh Selatan, Aceh Tenggara, Aceh Barat Daya, Gayo Lues, Nagan Raya, Aceh Barat, Aceh Jaya
-Aceh II: Bireuen, Aceh Tengah, Bener Meriah, Aceh Utara, Kota Lhokseumawe, Aceh Timur, Kota Langsa, Aceh Tamiang
-Sumatera Utara I: Kota Medan, Deli Serdang, Serdang Bedagai, Kota Tebing Tinggi
-Sumatera Utara II: Labuhan Batu, Labuhan Batu Selatan, Labuhan Batu Utara, Tapanuli Selatan, Kota Padangsidimpuan, Mandailing Natal, Nias, Nias Selatan, Nias Utara, Nias Barat, Kota Gunungsitoli, Tapanuli Tengah, Kota Sibolga, Tapanuli Utara, Humbang Hasundutan, Toba Samosir, Samosir, Padang Lawas, Padang Lawas Utara
-Sumatera Utara III: Langkat, Karo, Simalungun, Asahan, Dairi, Batu Bara, Pakpak Bharat, Kota Pematang Siantar, Kota Binjai, Kota Tanjung Balai
-Sumatera Barat I: Kepulauan Mentawai, Pesisir Selatan, Solok, Kota Solok, Solok Selatan, Sijunjung, Kota Sawah Lunto, Dharmasraya, Tanah Datar, Kota Padang Panjang, Kota Padang
-Sumatera Barat II: Pasaman, Pasaman Barat, Lima Puluh Kota, Kota Payakumbuh, Agam, Kota Bukittinggi, Padang Pariaman, Kota Pariaman
-Riau I: Kota Pekanbaru, Siak, Bengkalis, Kepulauan Meranti, Kota Dumai, Rokan Hulu, Rokan Hilir
-Riau II: Kampar, Pelalawan, Kuantan Singingi, Indragiri Hulu, Indragiri Hilir
-Jambi: Kerinci, Merangin, Sarolangun, Batang Hari, Muaro Jambi, Tanjung Jabung Timur, Tanjung Jabung Barat, Tebo, Bungo, Kota Jambi, Kota Sungai Penuh
-Sumatera Selatan I: Kota Palembang, Banyu Asin, Musi Banyuasin, Musi Rawas, Musi Rawas Utara, Kota Lubuklinggau
-Sumatera Selatan II: Ogan Komering Ilir, Ogan Ilir, Kota Prabumulih, Muara Enim, Penukal Abab Lematang Ilir, Lahat, Empat Lawang, Kota Pagar Alam, Ogan Komering Ulu, Ogan Komering Ulu Selatan, Ogan Komering Ulu Timur
-Bengkulu: Bengkulu Selatan, Rejang Lebong, Bengkulu Utara, Kaur, Seluma, Mukomuko, Lebong, Kepahiang, Bengkulu Tengah, Kota Bengkulu
-Lampung I: Lampung Barat, Pesisir Barat, Tanggamus, Pringsewu, Pesawaran, Lampung Selatan, Kota Bandar Lampung, Kota Metro
-Lampung II: Way Kanan, Lampung Utara, Tulangbawang, Tulang Bawang Barat, Mesuji, Lampung Tengah, Lampung Timur
-Kepulauan Bangka Belitung: Bangka, Belitung, Bangka Barat, Bangka Tengah, Bangka Selatan, Belitung Timur, Kota Pangkal Pinang
-Kepulauan Riau: Karimun, Bintan, Natuna, Lingga, Kepulauan Anambas, Kota Batam, Kota Tanjung Pinang
-DKI Jakarta I: Kota Jakarta Timur
-DKI Jakarta II: Kota Jakarta Pusat, Kota Jakarta Selatan
-DKI Jakarta III: Kota Jakarta Barat, Kota Jakarta Utara, Kepulauan Seribu
-Jawa Barat I: Kota Bandung, Kota Cimahi
-Jawa Barat II: Bandung, Bandung Barat
-Jawa Barat III: Cianjur, Kota Bogor
-Jawa Barat IV: Sukabumi, Kota Sukabumi
-Jawa Barat V: Bogor
-Jawa Barat VI: Kota Depok, Kota Bekasi
-Jawa Barat VII: Bekasi, Karawang, Purwakarta
-Jawa Barat VIII: Cirebon, Kota Cirebon, Indramayu
-Jawa Barat IX: Subang, Majalengka, Sumedang
-Jawa Barat X: Kuningan, Ciamis, Kota Banjar, Pangandaran
-Jawa Barat XI: Garut, Tasikmalaya, Kota Tasikmalaya
-Jawa Tengah I: Semarang, Kota Semarang, Kendal, Kota Salatiga
-Jawa Tengah II: Kudus, Jepara, Demak
-Jawa Tengah III: Grobogan, Blora, Rembang, Pati
-Jawa Tengah IV: Wonogiri, Karanganyar, Sragen
-Jawa Tengah V: Boyolali, Klaten, Sukoharjo, Kota Surakarta
-Jawa Tengah VI: Purworejo, Magelang, Kota Magelang, Wonosobo, Temanggung
-Jawa Tengah VII: Purbalingga, Banjarnegara, Kebumen
-Jawa Tengah VIII: Cilacap, Banyumas
-Jawa Tengah IX: Tegal, Kota Tegal, Brebes
-Jawa Tengah X: Batang, Pekalongan, Kota Pekalongan, Pemalang
-Daerah Istimewa Yogyakarta: Kulon Progo, Bantul, Gunung Kidul, Sleman, Kota Yogyakarta
-Jawa Timur I: Kota Surabaya, Sidoarjo
-Jawa Timur II: Pasuruan, Kota Pasuruan, Probolinggo, Kota Probolinggo
-Jawa Timur III: Bondowoso, Situbondo, Banyuwangi
-Jawa Timur IV: Jember, Lumajang
-Jawa Timur V: Malang, Kota Malang, Kota Batu
-Jawa Timur VI: Tulungagung, Kediri, Kota Kediri, Blitar, Kota Blitar
-Jawa Timur VII: Pacitan, Ponorogo, Trenggalek, Magetan, Ngawi
-Jawa Timur VIII: Jombang, Mojokerto, Kota Mojokerto, Nganjuk, Madiun, Kota Madiun
-Jawa Timur IX: Bojonegoro, Tuban
-Jawa Timur X: Lamongan, Gresik
-Jawa Timur XI: Bangkalan, Sampang, Pamekasan, Sumenep
-Banten I: Pandeglang, Lebak
-Banten II: Serang, Kota Serang, Kota Cilegon
-Banten III: Tangerang, Kota Tangerang, Kota Tangerang Selatan
-Bali: Jembrana, Tabanan, Badung, Gianyar, Klungkung, Bangli, Karang Asem, Buleleng, Kota Denpasar
-Nusa Tenggara Barat I: Sumbawa, Sumbawa Barat, Dompu, Bima, Kota Bima
-Nusa Tenggara Barat II: Lombok Barat, Lombok Tengah, Lombok Timur, Lombok Utara, Kota Mataram
-Nusa Tenggara Timur I: Alor, Lembata, Flores Timur, Sikka, Ende, Nagekeo, Ngada, Manggarai, Manggarai Timur, Manggarai Barat
-Nusa Tenggara Timur II: Kupang, Kota Kupang, Timor Tengah Selatan, Timor Tengah Utara, Belu, Malaka, Rote Ndao, Sabu Raijua, Sumba Timur, Sumba Barat, Sumba Tengah, Sumba Barat Daya
-Kalimantan Barat I: Sambas, Bengkayang, Kota Singkawang, Landak, Mempawah, Kubu Raya, Kota Pontianak, Ketapang, Kayong Utara
-Kalimantan Barat II: Sanggau, Sekadau, Sintang, Melawi, Kapuas Hulu
-Kalimantan Tengah: Kotawaringin Barat, Kotawaringin Timur, Kapuas, Barito Selatan, Barito Utara, Sukamara, Lamandau, Seruyan, Katingan, Pulang Pisau, Gunung Mas, Barito Timur, Murung Raya, Kota Palangka Raya
-Kalimantan Selatan I: Banjar, Barito Kuala, Tapin, Hulu Sungai Selatan, Hulu Sungai Tengah, Hulu Sungai Utara, Balangan, Tabalong
-Kalimantan Selatan II: Kota Banjarmasin, Kota Banjar Baru, Tanah Laut, Tanah Bumbu, Kota Baru
-Kalimantan Timur: Paser, Kutai Barat, Kutai Kartanegara, Kutai Timur, Berau, Penajam Paser Utara, Mahakam Hulu, Kota Balikpapan, Kota Samarinda, Kota Bontang
-Kalimantan Utara: Bulungan, Malinau, Nunukan, Tana Tidung, Kota Tarakan
-Sulawesi Utara: Bolaang Mongondow, Minahasa, Kepulauan Sangihe, Kepulauan Talaud, Minahasa Selatan, Minahasa Utara, Bolaang Mongondow Utara, Siau Tagulandang Biaro, Minahasa Tenggara, Bolaang Mongondow Selatan, Bolaang Mongondow Timur, Kota Manado, Kota Bitung, Kota Tomohon, Kota Kotamobagu
-Sulawesi Tengah: Banggai, Poso, Donggala, Toli-Toli, Buol, Morowali, Banggai Kepulauan, Parigi Moutong, Tojo Una-Una, Sigi, Banggai Laut, Morowali Utara, Kota Palu
-Sulawesi Selatan I: Kota Makassar, Gowa, Takalar, Jeneponto, Bantaeng, Kepulauan Selayar
-Sulawesi Selatan II: Bulukumba, Sinjai, Bone, Maros, Pangkajene Dan Kepulauan, Barru, Soppeng, Wajo, Kota Parepare
-Sulawesi Selatan III: Sidenreng Rappang, Enrekang, Luwu, Luwu Utara, Luwu Timur, Kota Palopo, Tana Toraja, Toraja Utara, Pinrang
-Sulawesi Tenggara: Kolaka, Konawe, Muna, Buton, Konawe Selatan, Bombana, Wakatobi, Kolaka Utara, Konawe Utara, Buton Utara, Kolaka Timur, Konawe Kepulauan, Muna Barat, Buton Tengah, Buton Selatan, Kota Kendari, Kota Baubau
-Gorontalo: Gorontalo, Boalemo, Bone Bolango, Pohuwato, Gorontalo Utara, Kota Gorontalo
-Sulawesi Barat: Mamuju, Mamuju Utara, Mamuju Tengah, Majene, Polewali Mandar, Mamasa
-Maluku: Maluku Tengah, Maluku Tenggara, Maluku Tenggara Barat, Buru, Seram Bagian Timur, Seram Bagian Barat, Kepulauan Aru, Maluku Barat Daya, Buru Selatan, Kota Ambon, Kota Tual
-Maluku Utara: Halmahera Barat, Halmahera Tengah, Halmahera Utara, Halmahera Selatan, Kepulauan Sula, Halmahera Timur, Pulau Morotai, Pulau Taliabu, Kota Ternate, Kota Tidore Kepulauan
-Papua: Jayapura, Kota Jayapura, Keerom, Sarmi, Mamberamo Raya, Kepulauan Yapen, Waropen, Biak Numfor, Supiori
-Papua Barat: Manokwari, Manokwari Selatan, Pegunungan Arfak, Teluk Bintuni, Teluk Wondama, Fakfak, Kaimana
-Papua Selatan: Merauke, Boven Digoel, Mappi, Asmat
-Papua Tengah: Nabire, Paniai, Mimika, Dogiyai, Deiyai, Intan Jaya, Puncak, Puncak Jaya
-Papua Pegunungan: Jayawijaya, Pegunungan Bintang, Yahukimo, Tolikara, Mamberamo Tengah, Yalimo, Lanny Jaya, Nduga
-Papua Barat Daya: Kota Sorong, Sorong, Sorong Selatan, Raja Ampat, Maybrat, Tambrauw
-"""
 ID_ENGLISH = {"Sumatera Utara": "North Sumatra", "Sumatera Barat": "West Sumatra", "Sumatera Selatan": "South Sumatra", "Kepulauan Bangka Belitung": "Bangka Belitung Islands", "Kepulauan Riau": "Riau Islands", "DKI Jakarta": "Jakarta",
               "Jawa Barat": "West Java", "Jawa Tengah": "Central Java", "Daerah Istimewa Yogyakarta": "Yogyakarta", "Jawa Timur": "East Java", "Nusa Tenggara Barat": "West Nusa Tenggara", "Nusa Tenggara Timur": "East Nusa Tenggara",
               "Kalimantan Barat": "West Kalimantan", "Kalimantan Tengah": "Central Kalimantan", "Kalimantan Selatan": "South Kalimantan", "Kalimantan Timur": "East Kalimantan", "Kalimantan Utara": "North Kalimantan",
@@ -496,8 +408,10 @@ ID_ENGLISH = {"Sumatera Utara": "North Sumatra", "Sumatera Barat": "West Sumatra
 
 
 def indonesia():
+    """Put together from whole regencies and cities."""
     import build
-    of = {u.strip(): k for k, units in (x.split(": ") for x in ID_DAPIL.strip().splitlines()) for u in units.split(",")}
+    import seats
+    of = {u.strip(): k for k, units in (x.split(": ") for x in seats.INDONESIA.strip().splitlines()) for u in units.split(",")}
     g = geoboundaries("IDN", "ADM2")
     g = g.assign(dapil=g["shapeName"].str.strip().map(of))
     lost = set(of) - set(g["shapeName"].str.strip())
@@ -507,6 +421,27 @@ def indonesia():
     province = g["dapil"].str.replace(r" [IVX]+$", "", regex=True)
     english = [d.replace(p, ID_ENGLISH.get(p, p)) for d, p in zip(g["dapil"], province)]
     return table(g, name=english, local=[d if d != e else "" for d, e in zip(g["dapil"], english)], alt=[d if d != e else "" for d, e in zip(g["dapil"], english)], state=[ID_ENGLISH.get(p, p) for p in province], key=g["dapil"])
+
+
+def nigeria():
+    """Put together from whole local government areas. Names such as Surulere are in several states, so each is looked for in its own."""
+    import build
+    import geopandas as gpd
+    import seats
+    of, names = {}, {}
+    for state, rest in (x.split(": ") for x in seats.NIGERIA.strip().splitlines()):
+        for one in rest.split("; "):
+            name, units = one.split("=") if "=" in one else (one.replace("+", "/"), one)
+            of |= {(state, u): (state, name) for u in units.split("+")}
+    g, states = geoboundaries("NGA", "ADM2"), geoboundaries("NGA", "ADM1")
+    j = gpd.sjoin(gpd.GeoDataFrame(geometry=g.representative_point(), crs=g.crs), states[["shapeName", "geometry"]], predicate="within", how="left")
+    state = j[~j.index.duplicated()]["shapeName"].reindex(g.index).fillna("").replace({"Abuja Federal Capital Territory": "Federal Capital Territory"})
+    unit = list(zip(state, g["shapeName"].str.strip()))
+    if set(of) ^ set(unit):
+        raise RuntimeError(f"local government areas not found: {sorted(set(of) - set(unit))[:20]}, not in the list: {sorted(set(unit) - set(of))[:20]}")
+    g = build.thin(g.assign(seat=["|".join(of[u]) for u in unit]), 0.0005).dissolve("seat", as_index=False)
+    state, name = g["seat"].str.split("|").str[0], g["seat"].str.split("|").str[1]
+    return table(g, name=name, state=[s if s.startswith("Federal") else f"{s} State" for s in state], seats=["2" if n.endswith("I and II") else "" for n in name], key=g["seat"])
 
 
 def abs_areas(tag: str, page: int = 10, detail: float = 0.0001):
@@ -775,6 +710,7 @@ AREAS = [
     ("pc", "world", "South Korea", "National Assembly constituency", south_korea, 254, 0.0003, "OhmyNews (free to use)"),
     ("pc", "world", "Singapore", "Parliament constituency", singapore, 33, 0.0001, "OpenStreetMap contributors (ODbL)"),
     ("pc", "world", "Indonesia", "House of Representatives constituency (dapil)", indonesia, 84, 0, "geoBoundaries: BPS, OCHA (CC BY 3.0 IGO), put together by the lists of the election commission"),
+    ("pc", "world", "Nigeria", "Federal constituency", nigeria, 355, 0, "geoBoundaries: GRID3 (CC BY 4.0), put together by the lists of the electoral commission"),
     ("pc", "world", "Thailand", "House of Representatives constituency", thailand, 400, 0.0004, "K. Ratanaphupha, Thai-ECT-election-map (MIT)"),
     ("pc", "world", "Kenya", "National Assembly constituency", kenya, 290, 0.0004, "geoBoundaries: IEBC, OCHA (CC BY 3.0 IGO)"),
     ("pc", "world", "Poland", "Sejm constituency", poland, (30, 43), 0.0006, "OpenStreetMap contributors (ODbL)"),
