@@ -37,7 +37,8 @@ def box_wkb(x0, y0, x1, y1):
     return shapely.to_wkb(shapely.box(x0, y0, x1, y1))
 H = [("h1", "neighborhood", "Indiranagar", None, "Bengaluru", "Q3797736", box_wkb(77.63, 12.965, 77.65, 12.985)),
      ("h2", "macrohood", "Bengaluru East", None, "Bengaluru", None, box_wkb(77.60, 12.95, 77.68, 13.00)),
-     ("h3", "neighborhood", "赤坂", "Akasaka", "港区", "Q1194234", box_wkb(139.728, 35.665, 139.745, 35.680))]
+     ("h3", "neighborhood", "赤坂", "Akasaka", "港区", "Q1194234", box_wkb(139.728, 35.665, 139.745, 35.680)), ("h5", "macrohood", "Paris 7e Arrondissement", "7th Arrondissement", "Paris", "Q259463", box_wkb(2.2895, 48.846, 2.333, 48.863)),
+     ("h6", "neighborhood", "Quartier du Gros-Caillou", None, "Paris 7e Arrondissement", None, box_wkb(2.2895, 48.854, 2.312, 48.8625))]
 pd.DataFrame(H, columns=["id", "subtype", "name", "en", "city", "wd", "wkb"]).to_parquet(raw / "overture_hoods_2026-12-16.0.parquet")
 P = [("DE", "10557", "Berlin", "Land Berlin", 52.5244, 13.3647, "6"), ("DE", "10115", "Berlin", "Land Berlin", 52.5323, 13.3846, "6"),
      # a code for one organisation (Großempfänger), placed at its address; the app must prefer the area's 10557
@@ -53,6 +54,7 @@ P = [("DE", "10557", "Berlin", "Land Berlin", 52.5244, 13.3647, "6"), ("DE", "10
      # a suburb next to the city rows, in another district: a regular code, not flagged
      ("DE", "82008", "Unterhaching", "Bavaria", 48.1420, 11.5600, "6", "Landkreis München"),
      ("DE", "85661", "Forstinning", "Bavaria", 48.1667, 11.9167, "4", "Landkreis Ebersberg"),   # a village: never flagged
+     ("FR", "75016", "Paris 16", "Île-de-France", 48.8600, 2.2850, "5"), ("FR", "75007", "Paris 07", "Île-de-France", 48.8548, 2.3115, "5"),   # the Eiffel Tower is nearer to the middle of its neighbour
      ("US", "10001", "New York", "New York", 40.7484, -73.9967, "4"), ("LK", "40000", "Jaffna", "Northern", 9.6615, 80.0255, "4"),
      ("IN", "560001", "Bangalore GPO", "Karnataka", 12.98, 77.59, "4")]
 txt = "\n".join("\t".join([cc, code, place, a1, "", "", "", (rest or [""])[0], "", str(lat), str(lon), acc])
@@ -83,7 +85,10 @@ pd.DataFrame([("Kolaramma Temple", None, "hindu_temple", 0.98, 78.129, 13.134), 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
 import spots
 L = {"tower": [("Q243", "Eiffel Tower", "POINT(2.294479 48.858296)", 190)], "peak": [("Q513", "Mount Everest", "POINT(86.925 27.988056)", 230), ("Q520", "Olympus Mons", "<http://www.wikidata.org/entity/Q111> Point(226.2 18.65)", 90)],
-     "temple": [("Q6426597", "Kolaramma Temple", "POINT(78.1291 13.1341)", 5)], "museum": [("Q19675", "Louvre Museum", "POINT(2.335833 48.861111)", 160), ("Q5", "Nowhere Museum", "", 9)], "region": [("Q5451", "Himalayas", "POINT(83.931 28.598)", 180)]}
+     "temple": [("Q6426597", "Kolaramma Temple", "POINT(78.1291 13.1341)", 5)], "museum": [("Q19675", "Louvre Museum", "POINT(2.335833 48.861111)", 160), ("Q5", "Nowhere Museum", "", 9), ("Q10285", "Colosseum", "POINT(12.492269 41.890169)", 150), ("Q11", "Closed Museum", "POINT(2.36 48.87)", 9)],
+     "ruins": [("Q10285", "Colosseum", "POINT(12.492269 41.890169)", 150), ("Q676203", "Machu Picchu", "POINT(-72.545556 -13.163333)", 140), ("Q10288", "Parthenon", "POINT(23.726592 37.971532)", 130)],
+     "nature": [("Q177380", "Cape of Good Hope", "POINT(18.471944 -34.358056)", 80)], "sight": [("Q548679", "Marina Bay Sands", "POINT(103.860556 1.282778)", 45), ("Q9", "Great Old Station", "POINT(2.37 48.84)", 40)],
+     "worship": [("Q12506", "Hagia Sophia", "POINT(28.98 41.008333)", 140), ("Q157229", "Dresden Frauenkirche", "POINT(13.741667 51.051944)", 60), ("Q10288", "Parthenon", "POINT(23.726592 37.971532)", 130), ("Q43018", "Temple of Artemis", "POINT(27.363889 37.949722)", 90)], "region": [("Q5451", "Himalayas", "POINT(83.931 28.598)", 180)]}
 for i in range(0, len(spots.LANDMARKS), 8):
     (raw / f"wikidata_marks{i // 8}.csv").write_text("item,kind,name,at,links\n" + "".join(f'http://www.wikidata.org/entity/{q},{at}-{kind},{n},"{a}",{k}\n' for at, (kind, _, _) in enumerate(spots.LANDMARKS) if i <= at < i + 8
                                                                                         for q, n, a, k in L.get(kind, [])), encoding="utf-8")
@@ -91,5 +96,9 @@ for i in range(0, len(spots.LANDMARKS), 8):
 (raw / "wikidata_plugs.csv").write_text("item,iso,plug\n" + "".join(f"http://www.wikidata.org/entity/{q},{c},{p}\n" for q, c, p in (("Q17", "JP", "NEMA 1-15"), ("Q17", "JP", "NEMA 5-15"), ("Q668", "IN", "BS 546"), ("Q668", "IN", "Europlug"),
                                           ("Q668", "IN", "AC power plugs and sockets: British and related types"), ("Q668", "IN", "Some new plug"))), encoding="utf-8")
 (raw / "wikidata_volts.csv").write_text("item,iso,volts\nhttp://www.wikidata.org/entity/Q17,JP,100\nhttp://www.wikidata.org/entity/Q668,IN,230\nhttp://www.wikidata.org/entity/Q668,IN,240\nhttp://www.wikidata.org/entity/Q668,IN,66000\n", encoding="utf-8")
+# an end date: of the people's leaving, of an earlier church, of a war, of an ancient fire, of a closed museum
+(raw / "wikidata_gone.csv").write_text("item,gone,from,listed\n" + "".join(f"http://www.wikidata.org/entity/{q},{a},{b},{c}\n" for q, a, b, c in (
+    ("Q676203", "1572-01-01T00:00:00Z", "1450-01-01T00:00:00Z", "http://www.wikidata.org/entity/Q9259"), ("Q12506", "0404-01-01T00:00:00Z", "0532-02-23T00:00:00Z", ""), ("Q12506", "0532-01-14T00:00:00Z", "0532-02-23T00:00:00Z", ""),
+    ("Q157229", "1945-02-15T00:00:00Z", "1726-01-01T00:00:00Z", "http://www.wikidata.org/entity/Q11691318"), ("Q43018", "0262-01-01T00:00:00Z", "-0550-01-01T00:00:00Z", ""), ("Q11", "2019-12-31T00:00:00Z", "", ""))), encoding="utf-8")
 (raw / "wikidata_heritage.csv").write_text("item\nhttp://www.wikidata.org/entity/Q243\nhttp://www.wikidata.org/entity/Q90\n", encoding="utf-8")
 (raw / "wikidata_countries.csv").write_text("item,country\n" + "".join(f"http://www.wikidata.org/entity/{q},{c}\n" for q, c in (("Q513", "Nepal"), ("Q513", "People's Republic of China"), ("Q5451", "Nepal"), ("Q5451", "Bhutan"), ("Q5451", "India"))), encoding="utf-8")

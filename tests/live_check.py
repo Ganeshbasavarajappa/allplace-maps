@@ -28,6 +28,21 @@ TAPS = {"kyoto": "35.0116,135.7681", "london": "51.5308,-0.1238", "new-york": "4
         "addis-ababa": "9.03,38.74", "edinburgh": "55.9533,-3.1883", "milan": "45.4642,9.19", "madrid": "40.4168,-3.7038", "noumea": "-22.2735,166.4481"}
 SEARCHES = ["eiffel tower", "machu picchu", "taj mahal", "kilimanjaro", "statue of liberty", "louvre", "serengeti", "sahara", "10115", "90210", "SW1A 1AA", "holborn and st pancras", "springfield", "cologne", "turkey", "tokyo", "münchen", "東京", "नेपाल", "nairobi",
             "sabarimala", "kolar", "japan", "germany", "kenya", "brazil", "karnataka", "bavaria"]
+# sights that people everywhere look for, with the country that the first result must name
+FAMOUS = """machu picchu=Peru; nazca lines=Peru; petra=Jordan; masada=Israel; dome of the rock=Israel|Palestine; baalbek=Lebanon; palmyra=Syria; babylon=Iraq; persepolis=Iran; burj khalifa=United Arab; sheikh zayed mosque=United Arab;
+kaaba=Saudi; hegra=Saudi; hagia sophia=Türkiye; pamukkale=Türkiye; ephesus=Türkiye; registan=Uzbekistan; issyk kul=Kyrgyz; mohenjo daro=Pakistan; badshahi mosque=Pakistan; mount everest=Nepal; lumbini=Nepal; swayambhunath=Nepal; paro taktsang=Bhutan;
+cox's bazar=Bangladesh; sigiriya=Sri Lanka; temple of the tooth=Sri Lanka; shwedagon pagoda=Myanmar; bagan=Myanmar; angkor wat=Cambodia; wat arun=Thailand; grand palace=Thailand; ha long bay=Vietnam; petronas towers=Malaysia; batu caves=Malaysia;
+marina bay sands=Singapore; borobudur=Indonesia; mayon=Philippines; chocolate hills=Philippines; forbidden city=China; great wall of china=China; terracotta army=China; potala palace=China; gyeongbokgung=Korea; mount fuji=Japan; fushimi inari=Japan;
+himeji castle=Japan; taipei 101=Taiwan; taj mahal=Uttar Pradesh; hampi=Karnataka; gateway of india=Maharashtra; golden temple=Punjab; eiffel tower=France; mont saint michel=France; palace of versailles=France; louvre=France; colosseum=Italy; pompeii=Italy;
+leaning tower of pisa=Italy; trevi fountain=Italy; sagrada familia=Spain; alhambra=Spain; big ben=United Kingdom; tower of london=United Kingdom; stonehenge=United Kingdom; edinburgh castle=United Kingdom; cliffs of moher=Ireland; brandenburg gate=Germany;
+neuschwanstein=Germany; cologne cathedral=Germany; berlin wall=Germany; matterhorn=Switzerland|Italy; schonbrunn palace=Austria; charles bridge=Czech; prague castle=Czech; auschwitz=Poland; parthenon=Greece; acropolis of athens=Greece; meteora=Greece;
+plitvice lakes=Croatia; lake bled=Slovenia; bran castle=Romania; rila monastery=Bulgaria; red square=Russia; saint basil's cathedral=Russia; hermitage museum=Russia; lake baikal=Russia; atomium=Belgium; anne frank house=Netherlands; the little mermaid=Denmark;
+geirangerfjord=Norway; preikestolen=Norway; vasa museum=Sweden; suomenlinna=Finland; gullfoss=Iceland; belem tower=Portugal; st. peter's basilica=Vatican; pyramids of giza=Egypt; abu simbel=Egypt; valley of the kings=Egypt; victoria falls=Zimbabwe|Zambia;
+table mountain=South Africa; robben island=South Africa; kruger national park=South Africa; serengeti=Tanzania; ngorongoro=Tanzania; mount kilimanjaro=Tanzania; mount kenya=Kenya; maasai mara=Kenya; lalibela=Ethiopia; okavango delta=Botswana;
+hassan ii mosque=Morocco; volubilis=Morocco; carthage=Tunisia; leptis magna=Libya; timbuktu=Mali; elmina castle=Ghana; zuma rock=Nigeria; great zimbabwe=Zimbabwe; statue of liberty=United States; grand canyon=United States; golden gate bridge=United States;
+yellowstone=United States; niagara falls=Canada|United States; mount rushmore=United States; times square=United States; white house=United States; cn tower=Canada; banff=Canada; chichen itza=Mexico; teotihuacan=Mexico; tikal=Guatemala; panama canal=Panama;
+christ the redeemer=Brazil; iguazu falls=Argentina|Brazil; sugarloaf mountain=Brazil; salar de uyuni=Bolivia; lake titicaca=Bolivia|Peru; galapagos islands=Ecuador; angel falls=Venezuela; perito moreno=Argentina; easter island=Chile; torres del paine=Chile;
+sydney opera house=Australia; uluru=Australia; great barrier reef=Australia; milford sound=New Zealand"""
 CALM = """tilted => new Promise(done => { const t0 = Date.now(); let calm = 0; const look = () => {
     const m = window.__map, ok = m && m.isStyleLoaded() && m.areTilesLoaded() && !m.isMoving() && (!tilted || (m.getLayer('land') && !/Loading/.test(document.querySelector('#legend').textContent)));
     calm = ok ? calm + 1 : 0; calm > 8 ? done(Date.now() - t0) : Date.now() - t0 > 100000 ? done(-1) : setTimeout(look, 500); }; look(); })"""
@@ -77,6 +92,14 @@ async def cards(b, site, out, notes):
         except Exception as e:
             await note(f"tap {name}", f"FAILED {type(e).__name__}: {str(e)[:300]}")
     await pg.goto(f"{site}?live={int(time.time())}#map=3/25/40", timeout=60000); await pg.wait_for_timeout(6000)
+    odd, names = [], [x.strip().split("=") for x in FAMOUS.split(";")]
+    for q, where in names:
+        try:
+            await pg.fill("#q", ""); await pg.fill("#q", q); await pg.wait_for_selector("#results li", timeout=20000); await pg.wait_for_timeout(900)
+            rows = [x.replace("\n", " · ") for x in (await pg.locator("#results li:not(.more)").all_inner_texts())[:3]]
+            if not rows or not re.search(where, rows[0]): odd.append(f"{q} (wanted: {where}): {' / '.join(rows) or 'nothing'}")
+        except Exception as e: odd.append(f"{q}: {type(e).__name__}")
+    await note("famous sights", f"{len(names) - len(odd)} of {len(names)} come first in the search; not these:\n  " + "\n  ".join(odd))
     for q in SEARCHES:
         try:
             await pg.evaluate("document.querySelector('#sheetClose')?.click()"); await pg.fill("#q", ""); await pg.fill("#q", q); await pg.wait_for_selector("#results li[data-i='0']", timeout=20000); await pg.wait_for_timeout(2500)

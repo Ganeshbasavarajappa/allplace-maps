@@ -28,22 +28,28 @@ OUT, WEB = ROOT / "build" / "spots", ROOT / "web"
 
 # kind -> group: the map view that draws it (city: not drawn, only in the search: the base map labels cities, seas and deserts)
 GROUP = {"city": "city", "region": "city", **dict.fromkeys(("falls", "dam", "lake", "beach", "spring", "boat", "river", "canal"), "water"),
-         **dict.fromkeys(("peak", "volcano", "pass", "cave", "view", "camp", "glacier", "canyon"), "hike"),
+         **dict.fromkeys(("peak", "volcano", "pass", "cave", "view", "camp", "glacier", "canyon", "nature"), "hike"),
          **dict.fromkeys(("temple", "worship", "fort", "palace", "monument", "ruins", "museum", "park", "zoo", "garden", "fun", "island", "tower", "bridge", "stadium", "square", "uni", "theatre", "market", "sight"), "sights")}
 # Landmarks from Wikidata: kind, the fewest languages with a Wikipedia article about one, its classes there (with all their
-# subclasses). A place of several classes gets the first kind that fits.
+# subclasses). A place of several classes gets the first kind that fits (and "ruins" before "worship").
 LANDMARKS = [
     ("falls", 3, "Q34038"), ("volcano", 6, "Q8072"), ("canyon", 6, "Q150784"), ("cave", 4, "Q35509"), ("beach", 4, "Q40080"), ("spring", 5, "Q177380"), ("glacier", 8, "Q35666"), ("pass", 8, "Q133056"),
     ("temple", 4, "Q842402 Q5393308 Q845945 Q199451 Q180987"), ("worship", 8, "Q2977 Q163687 Q160742 Q44613 Q32815 Q34627 Q16970 Q44539"),   # Hindu, Buddhist, Shinto, pagoda, stupa | cathedral … mosque, synagogue, church, any other temple
-    ("museum", 6, "Q33506 Q1007870"), ("fort", 5, "Q23413 Q1785071 Q57831 Q57821"), ("palace", 5, "Q16560 Q751876"), ("ruins", 6, "Q839954 Q109607"),
+    ("fort", 5, "Q23413 Q1785071 Q57831 Q57821"), ("palace", 5, "Q16560 Q751876"), ("ruins", 6, "Q839954 Q109607 Q267596"),   # … ruins, archaeological site, ancient Greek temple
+    ("museum", 6, "Q33506 Q1007870"),   # after those: the Forbidden City and the Colosseum are museums too
     ("bridge", 6, "Q12280"), ("monument", 6, "Q12516 Q162875 Q143912 Q179700 Q4989906 Q5003624 Q483453 Q82117"), ("tower", 6, "Q12518 Q11303 Q39715"),
-    ("theatre", 6, "Q153562 Q1060829 Q24354 Q7075"), ("stadium", 8, "Q483110 Q641226"), ("zoo", 5, "Q43501 Q2281788"), ("garden", 5, "Q167346"), ("fun", 5, "Q194195 Q2416723"),
+    ("theatre", 6, "Q153562 Q1060829 Q24354 Q7075"), ("stadium", 8, "Q483110 Q641226"), ("zoo", 5, "Q43501 Q2281788"), ("garden", 5, "Q167346 Q1107656"), ("fun", 5, "Q194195 Q2416723"),
     ("park", 6, "Q46169 Q179049 Q22698"), ("market", 5, "Q330284 Q11315"), ("square", 7, "Q174782 Q79007"), ("uni", 14, "Q3918"), ("dam", 6, "Q12323"), ("canal", 10, "Q12284"),
-    ("island", 20, "Q23442"), ("lake", 15, "Q23397"), ("peak", 14, "Q8502"), ("sight", 6, "Q9259 Q570116 Q2319498 Q184358"),
+    ("island", 20, "Q23442"), ("lake", 15, "Q23397"), ("peak", 14, "Q8502"),
+    ("bridge", 12, "Q44377"), ("stadium", 12, "Q1076486 Q1777138"), ("ruins", 12, "Q152081"),   # tunnels; race tracks and other sports grounds; concentration camps, as historic sites
+    ("nature", 12, "Q631305 Q954501 Q107679 Q185113 Q45776 Q39816 Q43742 Q43197 Q170321 Q4421 Q187223 Q160091"),   # rock formations, arches, cliffs, capes, fjords, valleys, oases, deltas, wetlands, forests, lagoons, plains
+    ("park", 12, "Q473972 Q158454"), ("sight", 6, "Q9259 Q570116 Q2319498 Q184358"),   # other protected areas; World Heritage, tourist attractions, landmarks, reefs
+    ("sight", 12, "Q27686 Q133215 Q875157 Q39614 Q194188 Q130003 Q676050 Q15243209"),   # hotels, casinos, resorts, cemeteries, spaceports, ski resorts, old towns, historic districts
+    ("sight", 30, "Q41176"),   # any other building that is known in 30 languages: parliaments, headquarters …
     ("region", 25, "Q46831 Q8514 Q34763 Q165 Q9430 Q39594 Q37901 Q33837 Q75520")]   # mountain ranges, deserts, peninsulas, seas, oceans, bays, straits, archipelagos, plateaus
 KNOWN = 20   # with articles in this many languages, a landmark is also found by its name in other languages
 LANGS = "fr es de it pt nl pl ru uk tr ar fa he hi bn mr ta te kn ml gu pa ur ne si th vi id ja zh ko el sv cs hu ro sr".split()
-BIG = {"lake", "island", "park", "peak", "volcano", "canyon", "glacier", "beach", "region", "canal"}   # their points may lie kilometres apart
+BIG = {"lake", "island", "park", "peak", "volcano", "canyon", "glacier", "beach", "region", "canal", "nature"}   # their points may lie kilometres apart
 # GeoNames feature code -> kind
 GN = {"FLLS": "falls", "DAM": "dam", "LK": "lake", "LKS": "lake", "RSV": "lake", "BCH": "beach", "SPNT": "spring", "GYSR": "spring", "STM": "river", "STMS": "river",
       "MT": "peak", "PK": "peak", "MTS": "peak", "HLL": "peak", "VLC": "volcano", "PASS": "pass", "CAVE": "cave", "GLCR": "glacier",
@@ -106,20 +112,42 @@ def sparql(name: str, query: str, pd, build):
     return d[d["q"].notna()].assign(q=lambda x: x["q"].astype("int64"))
 
 
+def still_there(w, pd, build):
+    """Leaves out what was pulled down. Wikidata's end date (P576) alone does not say it: for Machu Picchu it is the year when its people left, for
+    Hagia Sophia that of the two churches before it. So ruins stay; what was begun after the last end stands; an end up to 1700 (so Wikidata writes
+    "17th century") makes a building a historic site; a later one counts, unless the place is a listed monument (the Frauenkirche in Dresden, rebuilt after the war)."""
+    g = sparql("gone", """SELECT DISTINCT ?item ?gone ?from ?listed WHERE { ?item wdt:P576 ?gone . ?item wikibase:sitelinks ?links . FILTER (?links >= 3) ?item wdt:P625 ?at .
+        OPTIONAL { ?item wdt:P571 ?from } OPTIONAL { ?item wdt:P1435 ?listed } }""", pd, build)
+    year = lambda c: pd.to_numeric(g[c].str.extract(r"^\+?(-?\d+)-\d\d-")[0], errors="coerce")
+    g = pd.DataFrame({"q": g["q"], "end": year("gone"), "start": year("from"), "listed": g["listed"] != ""}).groupby("q").max()
+    g = g[g["end"].notna() & ~(g["start"] >= g["end"])]
+    end, listed = w["q"].map(g["end"]), w["q"].isin(g.index[g["listed"]])
+    w = w.assign(k=w["k"].mask((end <= 1700) & ~w["k"].isin([*BIG, "falls", "cave", "pass", "spring", "sight", "fort", "palace", "temple"]), "ruins"))
+    out = (end > 1700) & ~listed & ~w["k"].isin(["ruins", "sight"])
+    print("landmarks that are gone:", int(out.sum()), w[out].sort_values("n", ascending=False)["name"].head(40).tolist(), "| historic sites now:", w[(end <= 1700)].sort_values("n", ascending=False)["name"].head(12).tolist())
+    return w[~out]
+
+
 def landmarks(pd, build):
     """Landmarks worldwide, by how many languages have a Wikipedia article about them (n), with their Wikidata numbers (q)."""
     parts = []
     for i in range(0, len(LANDMARKS), 8):   # several kinds in one question
         classes = " ".join(f'(wd:{c} {least} "{at}-{kind}")' for at, (kind, least, cs) in enumerate(LANDMARKS) if i <= at < i + 8 for c in cs.split())
         d = sparql(f"marks{i // 8}", f"""SELECT DISTINCT ?item ?kind ?name ?at ?links WHERE {{ VALUES (?class ?least ?kind) {{ {classes} }}
-            ?item wdt:P31/wdt:P279* ?class . ?item wikibase:sitelinks ?links . FILTER (?links >= ?least) ?item wdt:P625 ?at . ?item rdfs:label ?name . FILTER (LANG(?name) = "en")
-            MINUS {{ ?item wdt:P576 ?gone }} }}""", pd, build)
+            ?item wdt:P31/wdt:P279* ?class . ?item wikibase:sitelinks ?links . FILTER (?links >= ?least) ?item wdt:P625 ?at . ?item rdfs:label ?name . FILTER (LANG(?name) = "en") }}""", pd, build)
         at = d["at"].str.extract(r"(?i)^\s*POINT\s*\(\s*(-?[\d.]+(?:e-?\d+)?)\s+(-?[\d.]+(?:e-?\d+)?)\s*\)")   # mountains on Mars come with their planet in front
         d["lon"], d["lat"], d["n"] = pd.to_numeric(at[0]), pd.to_numeric(at[1]), pd.to_numeric(d["links"])
         d["turn"], d["k"] = d["kind"].str.extract(r"^(\d+)")[0].astype(int), d["kind"].str.replace(r"^\d+-", "", regex=True)
         parts.append(d[d["lon"].notna() & d["lat"].notna()])
         print("  landmarks:", parts[-1]["k"].value_counts().to_dict(), flush=True)
-    w = pd.concat(parts, ignore_index=True).sort_values("turn", kind="stable").drop_duplicates("q")[["q", "name", "lat", "lon", "n", "k"]]
+    w = pd.concat(parts, ignore_index=True).sort_values("turn", kind="stable")
+    w = w[~((w["k"] == "worship") & w["q"].isin(set(w["q"][w["k"] == "ruins"])))].drop_duplicates("q")[["q", "name", "lat", "lon", "n", "k"]]
+    w = w[~((w["k"] == "sight") & w["name"].str.contains(r"(?i)\b(?:station|airport)$"))]   # have layers of their own
+    try:
+        w = still_there(w, pd, build)
+    except Exception as e:
+        print(f"::warning::landmarks with those that were pulled down: {type(e).__name__}: {e}")
+        MISSING.append("gone")
     w["alt"], w["h"] = "", False
     try:
         famous, some, got = sorted(w["q"][w["n"] >= KNOWN]), 4000, []   # by their numbers, some at a time: asked by kind, in one question, the service gave up
@@ -175,7 +203,7 @@ def power(pd, build):
 
 def join_landmarks(w, d, build, np):
     """A landmark that another source has too becomes one place, with the names of both. They are the same if one's name is among the
-    other's names and they are close: 1.5 km, or 15 km for lakes, islands and mountains. Returns w completed, and d without those."""
+    other's names and they are close: 1.5 km, or 15 km for lakes, islands and mountains, 80 km for a national park. Returns w completed, and d without those."""
     cell, grid = 0.15, defaultdict(list)
     d = d.reset_index(drop=True)
     keep = ~d["k"].isin(["city"])
@@ -184,11 +212,12 @@ def join_landmarks(w, d, build, np):
             grid[int(x // cell), int(y // cell)].append((i, x, y, {build.norm(t) for t in (n, *str(a).split(";")) if t}))
     gone, alts, ele = set(), [], []
     for x, y, n, a, k in zip(w["lon"], w["lat"], w["name"], w["alt"], w["k"]):
-        mine, far, more, high = {build.norm(t) for t in (n, *str(a).split(";")) if t}, 15 if k in BIG else 1.5, [a] if a else [], 0
+        vast = k == "park" and re.search(r"(?i)national park|(nature|game|national|biosphere) reserve|wildlife", n)   # the middle of the Serengeti is not the same spot for everyone
+        mine, far, more, high = {build.norm(t) for t in (n, *str(a).split(";")) if t}, 80 if vast else 15 if k in BIG else 1.5, [a] if a else [], 0
         cx, cy, c = int(x // cell), int(y // cell), max(np.cos(np.radians(y)), 0.05)
-        reach = 1 if k not in BIG else int(np.ceil(far / 111 / c / cell))
+        reach, up = (1, 1) if k not in BIG else (int(np.ceil(far / 111 / c / cell)), int(np.ceil(far / 111 / cell)))
         for gx in range(cx - reach, cx + reach + 1):
-            for gy in range(cy - 1, cy + 2):
+            for gy in range(cy - up, cy + up + 1):
                 for i, px, py, names in grid.get((gx, gy), ()):
                     if np.hypot((px - x) * c, py - y) * 111 <= far and mine & names:
                         gone.add(i)
@@ -324,6 +353,8 @@ def write_out(g, zoom, build):
                                    ensure_ascii=False, separators=(",", ":")) + "\n")
             row = {"n": name, "l": "spot", "f": r["fid"], "p": ", ".join(dict.fromkeys(x for x in ((r["district"], r["state"]) if india else (r["country"],)) if x)),
                    "c": [round(r["lon"], 4), round(r["lat"], 4)], "i": int(r["i"]), "k": r["k"]}
+            if city_drawn(r) and r["q"] > 0:   # not in the tiles: the row says which article is about the Sahara
+                row["q"] = int(r["q"])
             rows.append(row)
             rows += [{**row, "n": a, "d": name} for a in alts]
     subprocess.run(["tippecanoe", "-q", "-f", "-o", str(OUT / "spot.pmtiles"), "-Z4", "-z10", "-l", "spot", "-r1", "-P", "--use-attribute-for-id=fid",

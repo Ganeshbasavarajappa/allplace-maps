@@ -92,8 +92,14 @@ def main():
     write("mountain_peak", [({"class": "peak", "name": "Low Shoulder", "ele": 1410}, Point(77.6803, 13.3703)),
                             ({"class": "peak", "name": "ನಂದಿ ಬೆಟ್ಟ", "name_en": "Nandi Hills", "ele": 1478}, Point(77.68, 13.37))])
     park = {"class": "national_park", "name": "Bannerghatta National Park", "name_en": "Bannerghatta National Park"}
-    write("park", [(park, Polygon([(77.54, 12.76), (77.62, 12.76), (77.62, 12.84), (77.54, 12.84)])), ({**park, "rank": 1}, Point(77.58, 12.80))])
-    write("building", buildings(), 13)
+    box = lambda w, s, e, n: Polygon([(w, s), (e, s), (e, n), (w, n)])
+    # the same class three times: a quarter of Paris, with 300 buildings; hills without any; a forest in India beside 300 houses
+    write("park", [(park, box(77.54, 12.76, 77.62, 12.84)), ({**park, "rank": 1}, Point(77.58, 12.80)),
+                   ({"class": "protected_area", "name": "Paris, Banks of the Seine"}, box(2.28, 48.85, 2.36, 48.87)), ({"class": "protected_area", "name": "Morvan"}, box(3.9, 46.9, 4.2, 47.3)),
+                   ({"class": "protected_area", "name": "Muthathi Forest"}, box(77.15, 12.55, 77.30, 12.70))])
+    paris = [({"render_height": 20, "render_min_height": 0}, square((2.2870 + i % 20 * 0.0009, 48.8532 + i // 20 * 0.0006), 20)) for i in range(300)]
+    village = [({"render_height": 6, "render_min_height": 0}, square((77.2130 + i % 20 * 0.0008, 12.6215 + i // 20 * 0.0008), 12)) for i in range(300)]
+    write("building", buildings() + paris + village, 13)
     shutil.rmtree(TILES, ignore_errors=True)
     cmd = ["tippecanoe", "-q", "-e", str(TILES), "-Z4", "-z14", "--no-tile-compression", "-r1", "--no-feature-limit", "--no-tile-size-limit", "-B0"]
     for n in ["transportation", "transportation_name", "waterway", "water", "water_name", "poi", "mountain_peak", "park", "building"]:

@@ -62,7 +62,9 @@ T = [("t1", "locality", "JP", "JP-26", "京都市", "Kyoto", "Q34600", 1463723, 
      ("t9", "localadmin", "PK", None, "Claimed Town", None, None, 5000, None, None, box(75.0, 35.0, 75.3, 35.2)), ("t11", "county", "DE", "DE-NW", "Rheinkreis", None, "Q999", 0, None, "rural district", box(6.5, 50.6, 7.4, 51.2)), ("u5", "county", "DE", "DE-BE", "Berlin", None, "Q64", 0, None, None, box(13.15, 52.37, 13.70, 52.64)),
      ("t13", "locality", "MY", "MY-14", "Brickfields", None, None, 0, None, "locality", box(101.67, 3.07, 101.69, 3.09)), ("t14", "county", "MY", "MY-14", "Seputeh", None, None, 0, None, None, box(101.65, 3.05, 101.71, 3.11)),   # Kuala Lumpur's district is the whole state
      ("t15", "locality", "IT", "IT-25", "Lacchiarella", None, "Q42422", 9178, "town", None, box(9.17, 45.30, 9.22, 45.35)), ("t18", "localadmin", "IT", "IT-25", "Lacchiarella", None, None, 0, None, None, box(9.15, 45.28, 9.25, 45.37)),
-     ("t16", "localadmin", "KR", "KR-11", "중구", "Jung-gu", "Q50412", 0, None, "district", box(126.972, 37.540, 127.012, 37.5685)),   # where the district layer puts its neighbour
+     ("t16", "localadmin", "KR", "KR-11", "중구", "Jung-gu", "Q50412", 0, None, "district", box(126.960, 37.553, 127.020, 37.5785)),   # most of it lies where the district layer puts its neighbour: it isn't recognised as that layer's Jung-gu
+     ("t22", "locality", "ID", "ID-JB", "Bogor", None, "Q10473", 1000000, "city", "city", box(106.74, -6.68, 106.85, -6.51)), ("t23", "locality", "RW", "RW-01", "Kigali", None, "Q3859", 1132686, "city", "city", box(29.96, -2.08, 30.28, -1.78)),
+     ("t21", "locality", "RU", "RU-MOW", "Москва", "Moscow", "Q649", 12700000, "megacity", "city", box(37.0, 55.45, 37.95, 55.95)),
      ("t19", "locality", "US", "US-NY", "New York", None, "Q60", 8804190, "megacity", "city", box(-74.05, 40.68, -73.90, 40.82)), ("t20", "localadmin", "US", "US-NY", "Manhattan", None, "Q11299", 1694251, None, "borough", box(-74.02, 40.70, -73.93, 40.80)),
      ("t17", "locality", "KR", "KR-11", "명동", "Myeong-dong", None, 0, None, "locality", box(126.97, 37.56, 126.99, 37.568)),
      ("t12", "locality", "US", "US-IL", "Capital Township", None, None, 0, None, "locality", box(-89.70, 39.75, -89.60, 39.85)),
@@ -83,7 +85,7 @@ for folder, tag, rows in (("CD", "cd120", [({"CD120FP": "13", "NAMELSAD": "Congr
                           ("SLDL", "sldl", [({"SLDLST": "095", "NAMELSAD": "State House District 95", "GEOID": "17095"}, box(-90, 39, -89, 40))]),
                           ("UNSD", "unsd", [({"UNSDLEA": "37740", "NAME": "Springfield School District 186", "GEOID": "1737740"}, box(-89.75, 39.7, -89.55, 39.9)), ({"UNSDLEA": "99997", "NAME": "School District Not Defined", "GEOID": "1799997"}, box(-88, 41, -87.6, 41.2))]),
                           ("ELSD", "elsd", [({"ELSDLEA": "09930", "NAME": "Chatham Elementary District", "GEOID": "1709930"}, box(-89.9, 39.6, -89.76, 39.69))]), ("SCSD", "scsd", [({"SCSDLEA": "09940", "NAME": "Chatham High School District", "GEOID": "1709940"}, box(-89.95, 39.55, -89.76, 39.69))]),
-                          ("SLDU", "sldu", [({"SLDUST": "048", "NAMELSAD": "State Senate District 48", "GEOID": "17048"}, box(-90.5, 39, -89, 40.5))])):
+                          ("SLDU", "sldu", [({"SLDUST": "048", "NAMELSAD": "State Senate District 48", "GEOID": "17048"}, box(-91, 39, -89, 40.5))])):
     put(f"tiger_2026_{folder}.html", "".join(f'<tr><td><a href="tl_2026_{f:02d}_{tag}.zip">tl_2026_{f:02d}_{tag}.zip</a></td></tr>' for f in range(1, 57)))
     for f in (17, 29):   # the same districts in both states: each is cut to its own state
         shp(f"tl_2026_{f}_{tag}.zip", [({"STATEFP": f"{f}", **p, "GEOID": p["GEOID"].replace("17", f"{f}", 1), "GEOIDFQ": "x" + p["GEOID"]}, g if f == 17 else shapely.affinity.translate(g, -3)) for p, g in rows], 4269)

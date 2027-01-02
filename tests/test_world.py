@@ -46,7 +46,8 @@ E = {
         "P1082": [amount(1474015, year=2015), amount(1463723, year=2020)], "P2046": [amount("827.83", "Q712226")], "P6": [item("Q901", end="+2024-02-24T00:00:00Z"), item("Q902")], "P571": [time_claim(794)],
         "P856": [text("https://www.city.kyoto.lg.jp/")], "P473": [text("075")]}),
     "Q243": entity("Q243", {"en": "Eiffel Tower"}, "tower located on the Champ de Mars in Paris, France", {"en": "Eiffel Tower", "hi": "एफ़िल टॉवर"}, {
-        "P2048": [amount(312, "Q11573"), amount(330, "Q11573", rank="preferred")], "P84": [item("Q903")], "P571": [time_claim(1889)], "P1435": [item("Q904")], "P1174": [amount(5900000, year=2022)]}),
+        "P2048": [amount(312, "Q11573"), amount(330, "Q11573", rank="preferred")], "P84": [item("Q903")], "P571": [time_claim(1889)], "P1435": [item("Q904")], "P1174": [amount(5900000, year=2022)], "P1329": [text("+33 892 70 12 39")], "P968": [text("mailto:info@example.org")],
+        "P6375": [{"mainsnak": {"snaktype": "value", "datavalue": {"value": {"text": "5 avenue Anatole-France, 75007 Paris", "language": "fr"}, "type": "monolingualtext"}}, "rank": "normal"}]}),
     "Q17": entity("Q17", {"en": "Japan"}, "country in East Asia", {"en": "Japan", "ja": "日本"}, {"P1082": [amount(1, year=2001)]}),
     "Q1490": entity("Q1490", {"en": "Tokyo"}, "capital of Japan", {"en": "Tokyo"}, {}),
     "Q365": entity("Q365", {"en": "Cologne"}, "city in North Rhine-Westphalia, Germany", {"de": "Köln"}, {}),
@@ -213,12 +214,28 @@ async def main():
             await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#aboutBox .wiki", timeout=20000); await pg.wait_for_timeout(1800); t = await sheet(); await pg.screenshot(path=OUT / "world_eiffel.png")
             check(t.startswith("Eiffel Tower") and "UNESCO World Heritage Site" in t and "330 m" in t and "Stephen Sauvestre" in t and "59,00,000" in t and "1889" in t, f"a landmark's card: {t[:500]!r}")
             check(0 < t.find("wrought-iron") < t.find("Tap for its capital"), "the article comes before the borders for a landmark")
+            check("5 avenue Anatole-France" in t and await pg.locator("#aboutBox a[href='tel:+33892701239']").count() == 1 and await pg.locator("#aboutBox a[href='mailto:info@example.org']").count() == 1, f"its address, phone number and e-mail address from Wikidata: {t[t.find('Visitors a year'):][:300]!r}")
+            check("75007\nParis 07, Île-de-France" in t and "75016" not in t, f"the postal code of its arrondissement, not the nearest one: {t[t.find('Postal code'):][:120]!r}")
+            check("Paris, Banks of the Seine" in t and "special rules may apply here" in t and "permit" not in t and "carry ID" not in t, f"a protected quarter of a town asks nobody for a permit: {t[t.find('Protected area'):][:200]!r}")
+            about = await pg.locator("#aboutBox [data-about]").all_inner_texts(); check(sum(x.split("\n")[0] == "Paris" for x in about) == 1, f"Paris is offered once, not as a city and an arrondissement: {about}")
             await pg.wait_for_selector("#nowRow .row", timeout=10000); await pg.click("[data-act=more]"); await pg.wait_for_selector("#moreBox .row", timeout=15000); m = await sheet("#moreBox")
             check("Opening hours\nOpen now\nDay and night, every day" in m and "Entry\n36.70 EUR" in m and "Address\nAvenue Gustave Eiffel 5" not in m and "5 Avenue Gustave Eiffel, Paris 75007" in m and "stars" not in m and "Written down as “Tour Eiffel”" in m, f"opening hours and tickets of the very landmark, not of a hotel or a copy of its name: {m!r}")
+            r = await find("machu picchu"); check(r[0].startswith("Machu Picchu") and "Ruins or historic site" in r[0] and "Peru" in r[0], f"a town that its people left in 1572 is still a sight: {r[:2]}")
+            r = await find("hagia sophia"); check("Place of worship" in r[0], f"a church whose forerunners burnt down stands: {r[:2]}")
+            r = await find("temple of artemis"); check("Ruins or historic site" in r[0], f"a temple lost long ago is a historic site: {r[:2]}")
+            r = await find("parthenon"); check("Ruins or historic site" in r[0], f"ruins come before places of worship: {r[:2]}")
+            r = await find("colosseum"); check("Ruins or historic site" in r[0], f"and before museums: {r[:2]}")
+            r = await find("marina bay sands"); check(r[0].startswith("Marina Bay Sands") and "Notable place" in r[0] and "Singapore" in r[0], f"a famous hotel: {r[:2]}")
+            r = await find("cape of good hope"); check("Natural sight" in r[0] and "South Africa" in r[0], f"a cape: {r[:2]}"); r = await find("great old station"); check(not any(x.startswith("Great Old") for x in r), f"stations have their own layer: {r[:2]}")
+            r = await find("closed museum"); check(not any(x.startswith("Closed Museum") for x in r), f"a museum that is closed for good is left out: {r[:2]}")
             r = await find("himalaya"); check("Himalaya" in r[0] and "Natural region" in r[0], f"seas, deserts and mountain ranges: {r[:2]}")
             r = await find("mount everest"); check("China / Nepal" in r[0], f"a mountain in two countries: {r[:1]}")
             await pg.click("#results li[data-i='0']"); await pg.wait_for_function("document.querySelector('#planBox')?.textContent.includes('Permission')", timeout=20000); t = await sheet("#planBox")
             check("Sagarmatha National Park" in t and "Nepal Tourism Board" in t and "Parks and reserves may need" not in t, f"permits for a place abroad: {t[:300]!r}")
+            await pg.goto(url("wild", "map=11/47.1/4.05&at=47.10,4.05")); await pg.wait_for_selector("#planBox .tips", timeout=20000); t = await sheet()
+            check("inside a protected area (Morvan). Some ask for a ticket or a permit" in t and "carry ID" in t and "bad weather" in t and "forest office" not in t, f"protected hills abroad: {t[t.find('Permission'):][:400]!r}")
+            await pg.goto(url("forest", "map=11/12.6255/77.2275&at=12.6255,77.2275")); await pg.wait_for_selector("#planBox .tips", timeout=20000); t = await sheet()
+            check("Muthathi Forest" in t and "entry may need a permit: check with the park or forest authority" in t and "Permission and safety" in t and "the monsoon" in t, f"a forest in India, beside houses, still asks for a permit: {t[t.find('Protected area'):][:500]!r}")
             await pg.goto(url("find2", "map=4/30/60")); await pg.wait_for_timeout(2500)
             # ---- one result for one place
             r = await find("berlin"); check(sum(x.startswith("Berlin") and "Germany" in x and "Airport" not in x and "Haupt" not in x for x in r) == 1, f"Berlin once, not as state, district and town: {r[:5]}")
@@ -289,6 +306,10 @@ async def main():
             t = await spot("noumea", "-22.27,166.45", 11, None); check("Territory\nNew Caledonia\nOf France" in t, f"a territory: {t[:260]!r}")
             t = await spot("nepal", "27.70,85.32", 11, None); check("Province\nBagmati Province बागमती प्रदेश" in t and "As drawn for 2006" in t, f"Nepal's provinces of today: {t[:330]!r}")
             t = await spot("seoul", "37.5665,126.978", 12, None); check(t.startswith("Myeong-dong 명동\nLocality in Jung-gu, Seoul, South Korea") and "District\nJung-gu 중구" in t and "Jongno" not in t, f"where the district layer puts the neighbour, the town's own outline decides: {t[:260]!r}")
+            t = await spot("moscow", "55.7558,37.6173", 11, None); check(t.startswith("Moscow Москва\nCity in Russia") and "Federal City\nMoscow" in t and "raion" not in t.lower(), f"a city that is a state, under an old district drawn over most of it: {t[:260]!r}")
+            t = await spot("bogor", "-6.595,106.7941", 11, None); check("Kota Bogor" in t and "Regency or city\nBogor" not in t, f"Kota Bogor is the city of Bogor, not the regency around it: {t[:260]!r}")
+            t = await spot("kigali", "-1.93,30.12", 11, None); check("Gasabo" in t and "Kigali" in t, f"a large district of a city that is a state keeps its row: {t[:260]!r}")
+            t = await spot("river", "39.2,-90.745", 12, None); check("State\nIllinois" in t and "Missouri" not in t and "Illinois 13th District" in t, f"two constituencies know the state better than its coarse outline: {t[:300]!r}")
             t = await spot("brick", "3.08,101.68", 12, None); check(t.startswith("Brickfields\nLocality in Seputeh, Kuala Lumpur, Malaysia") and "County or district\nSeputeh" in t and "Federal Territory\nKuala Lumpur" in t, f"where the district is the whole state, the next area up is named: {t[:200]!r}")
             t = await spot("ny", "40.7589,-73.9851", 12, None); check("Borough\nManhattan" in t and "City\nNew York\nAbout 88,04,190 people" in t and "County\nNew York" in t and "State\nNew York" in t, f"a city, a county and a state of one name are three places: {t[:330]!r}")
             t = await spot("lacch", "45.3331,9.2001", 12, None); check("Town\nLacchiarella\nAbout 9,178 people" in t and "Town or municipality\nLacchiarella" in t, f"a town, and the larger area of the same name around it: {t[:260]!r}")

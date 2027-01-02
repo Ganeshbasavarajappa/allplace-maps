@@ -41,11 +41,11 @@ const VIEWS = [
 // named places (pipeline/spots.py): kind -> [label, map view that draws it, icon shape, colour]
 const KIND = { city: ['City or town', null, 'dot', '#334155'], falls: ['Waterfall', 'water', 'drop', '#0369a1'], dam: ['Dam', 'water', 'wall', '#1e40af'], lake: ['Lake or reservoir', 'water', 'wave', '#1d4ed8'], beach: ['Beach', 'water', 'wave', '#b45309'],
   spring: ['Hot spring', 'water', 'drop', '#be123c'], boat: ['Boating and water sports', 'water', 'wave', '#0f766e'], river: ['River', 'water', 'wave', '#1d4ed8'], canal: ['Canal', 'water', 'wave', '#1d4ed8'],
-  peak: ['Hill or mountain', 'hike', 'tri', '#92400e'], volcano: ['Volcano', 'hike', 'tri', '#b91c1c'], pass: ['Mountain pass', 'hike', 'tri', '#64748b'], cave: ['Cave', 'hike', 'arch', '#57534e'], view: ['Viewpoint', 'hike', 'eye', '#7c3aed'], camp: ['Camp site', 'hike', 'tri', '#15803d'], glacier: ['Glacier', 'hike', 'tri', '#0ea5e9'], canyon: ['Canyon or gorge', 'hike', 'arch', '#b45309'],
+  peak: ['Hill or mountain', 'hike', 'tri', '#92400e'], volcano: ['Volcano', 'hike', 'tri', '#b91c1c'], pass: ['Mountain pass', 'hike', 'tri', '#64748b'], cave: ['Cave', 'hike', 'arch', '#57534e'], view: ['Viewpoint', 'hike', 'eye', '#7c3aed'], camp: ['Camp site', 'hike', 'tri', '#15803d'], glacier: ['Glacier', 'hike', 'tri', '#0ea5e9'], canyon: ['Canyon or gorge', 'hike', 'arch', '#b45309'], nature: ['Natural sight', 'hike', 'tri', '#166534'],
   temple: ['Temple', 'sights', 'spire', '#c2410c'], worship: ['Place of worship', 'sights', 'spire', '#7c2d12'], fort: ['Fort or castle', 'sights', 'wall', '#78350f'], palace: ['Palace', 'sights', 'wall', '#a16207'], monument: ['Monument', 'sights', 'spire', '#475569'], ruins: ['Ruins or historic site', 'sights', 'arch', '#78716c'],
   museum: ['Museum', 'sights', 'arch', '#6d28d9'], park: ['Park or reserve', 'sights', 'tree', '#15803d'], zoo: ['Zoo or aquarium', 'sights', 'tree', '#4d7c0f'], garden: ['Garden', 'sights', 'tree', '#16a34a'], fun: ['Amusement park', 'sights', 'eye', '#db2777'], island: ['Island', 'sights', 'wave', '#0891b2'],
-  tower: ['Tower or tall building', 'sights', 'tower', '#334155'], bridge: ['Bridge', 'sights', 'bridge', '#0f766e'], stadium: ['Stadium or arena', 'sights', 'ring', '#1d4ed8'], square: ['Square or street', 'sights', 'ring', '#a16207'], uni: ['University', 'sights', 'arch', '#4338ca'],
-  theatre: ['Theatre, hall or library', 'sights', 'arch', '#be185d'], market: ['Market or shopping centre', 'sights', 'bag', '#c2410c'], sight: ['Sight', 'sights', 'star', '#b45309'], region: ['Natural region', null, 'dot', '#57534e'] };
+  tower: ['Tower or tall building', 'sights', 'tower', '#334155'], bridge: ['Bridge or tunnel', 'sights', 'bridge', '#0f766e'], stadium: ['Stadium or sports ground', 'sights', 'ring', '#1d4ed8'], square: ['Square or street', 'sights', 'ring', '#a16207'], uni: ['University', 'sights', 'arch', '#4338ca'],
+  theatre: ['Theatre, hall or library', 'sights', 'arch', '#be185d'], market: ['Market or shopping centre', 'sights', 'bag', '#c2410c'], sight: ['Notable place', 'sights', 'star', '#b45309'], region: ['Natural region', null, 'dot', '#57534e'] };
 const OSM = { label: 'Place', color: '#0f766e' };   // a shop, bus stop, hotel … straight from the OpenStreetMap tiles
 const LEVELS = ['village', 'panchayat', 'town', 'taluk', 'district', 'state', 'country'];   // most detailed first; town: outside India
 const ROWS = ['hood', ...LEVELS, 'ward', 'ac', 'pc', 'pin', 'zip', 'postal', 'school', 'police', 'sea'];
@@ -1041,7 +1041,7 @@ async function placeAt(id, fid, lng, lat, row) {
 async function openPlace(id, fid, ll, opts = {}) {
   const my = ++sheetSeq, L = BY[id], r = opts.row, found = await placeAt(id, fid, ll.lng, ll.lat, r).catch(() => null);
   if (my !== sheetSeq) return;   // something newer was opened meanwhile
-  const props = found?.props || (r ? { name: r.d || r.n, k: r.k || 'city' } : {}), view = id === 'spot' ? KIND[props.k]?.[1] : L.view;   // cities are in the search only
+  const props = found?.props || (r ? { name: r.d || r.n, k: r.k || 'city', q: r.q } : {}), view = id === 'spot' ? KIND[props.k]?.[1] : L.view;   // cities are in the search only
   if (view && !views.has(view) && map) { await setView(view, true); if (!$('#panel').hidden) layersPanel(); if (my !== sheetSeq) return; }
   if (!opts.keepView && map) {
     const pad = fitPad();
@@ -1098,7 +1098,9 @@ function tilePoints(L, z, x, y) {
   }
   return pointTiles.get(id);
 }
-async function nearestPostal(ll, iso2) {
+// in Paris, Lyon and Marseille the number of the arrondissement ends the code: the Eiffel Tower is in 75007, though the middle of 75016 is nearer
+const byNumber = hits => { const m = hits.country?.props.iso2 === 'FR' && [hits.hood?.props.name, ...(hits.hood?.more || [])].map(n => /^(Paris|Lyon|Marseille)\D{1,3}(\d{1,2})\s*(er|e)\b/i.exec(n || '')).find(Boolean); return m ? { paris: '750', lyon: '690', marseille: '130' }[m[1].toLowerCase()] + m[2].padStart(2, '0') : ''; };
+async function nearestPostal(ll, iso2, want = '') {   // want: this code only
   const L = LAYERS.find(l => l.lookup === 'nearest');
   if (!L || !iso2 || iso2 === 'IN') return null;   // India has PIN code areas
   const codes = new Set([iso2, ...(POSTAL_ALSO[iso2] || [])]), MAX = 30;
@@ -1108,7 +1110,7 @@ async function nearestPostal(ll, iso2) {
   let best = null, any = null;
   const scan = async (dx, dy) => {
     for (const p of await tilePoints(L, z, t.x + dx, t.y + dy)) {
-      if (!codes.has(p.props.cc)) continue;
+      if (!codes.has(p.props.cc) || (want && p.props.name !== want)) continue;
       const d = distKm(ll, p), h = { ...p, d, key: L.keys[0] };
       if (!any || d < any.d) any = h;
       if ((p.props.q ?? 2) >= 2 && (!best || d < best.d)) best = h;
@@ -1178,16 +1180,21 @@ async function surroundings(ll, zoom = 16) {
   }
   const B = await buildingTile(t.x, t.y, home).catch(() => null), at = L => (B ? MVT.hitsIn(L(B), t).map(h => h.props) : []), max = a => Math.max(0, ...a);   // the warnings don't hang on it
   const parts = at(b => b), part = max(parts.map(p => p.render_height)), tallest = max([...parts, ...at(b => b.outlines)].map(p => p.part?.whole || p.render_height));
-  return { hazards: Object.keys(HAZARDS).filter(k => k in near).map(k => ({ kind: k, m: near[k] })), parks, building: tallest > 0 ? { height: tallest, part: part || tallest } : null };
+  return { hazards: Object.keys(HAZARDS).filter(k => k in near).map(k => ({ kind: k, m: near[k] })), parks, built: B ? B.feats.reduce((n, F) => n + F.rings.length, 0) : 0, building: tallest > 0 ? { height: tallest, part: part || tallest } : null };
 }
+const inTown = env => env?.built >= 250;   // buildings in the tile (the tiles join those of one height into one feature), 1 to 2.4 km wide
+// a protected quarter of a town (the banks of the Seine in Paris) has no gate and asks nobody for a permit. In India a plain "protected area" is a sanctuary or a reserve forest, also beside houses
+const quarter = (p, h) => inTown(h.env) && (/heritage|histor|monument|conservation_area|landscape|unesco|patrimoine/.test(p.cls) || (!isIndia(h.hits) && /^(protected_area)?$/.test(p.cls)));
+const gated = h => (h.env?.parks || []).filter(p => !quarter(p, h));
 function warnHTML() {
   return (here?.env?.hazards || []).map(({ kind, m }) => `<div class="warn" role="note"><b>⚠ ${esc(HAZARDS[kind][0])}</b>
     <span class="dist">${m < 15 ? 'here' : `about ${Math.round(m / 5) * 5} m away`}</span><small>${esc(HAZARDS[kind][1])}</small></div>`).join('');
 }
 function parkHTML() {
-  const inKA = /karnataka/i.test(here?.hits.state?.props.name || '');
+  const inKA = /karnataka/i.test(here?.hits.state?.props.name || ''), india = !!here && isIndia(here.hits);
+  const rule = p => (quarter(p, here) ? 'special rules may apply here, for building work or drones for example' : india ? 'entry may need a permit: check with the park or forest authority before you go' : 'some ask for a ticket or a permit: check the official site before you go');
   return (here?.env?.parks || []).map(p => `<div class="row"><span class="k"><i style="background:#16a34a"></i>Protected area</span>
-    <span class="v plain">${esc(p.name || parkKind(p.cls))}<small>${esc(parkKind(p.cls))} · entry may need a permit: check with the park or forest authority before you go</small>
+    <span class="v plain">${esc(p.name || parkKind(p.cls))}<small>${esc(parkKind(p.cls))} · ${rule(p)}</small>
     ${inKA ? '<small class="links"><a href="https://aranyavihaara.karnataka.gov.in/" target="_blank" rel="noopener">Trek bookings: Aranya Vihaara (Karnataka Forest Department)</a></small>' : ''}</span></div>`).join('');
 }
 
@@ -1391,18 +1398,30 @@ async function ashore(hits, lng, lat) {
     if (f) hits[id] = f;
   }
 }
+// the name of an area without the words that say what it is: "Kota Bogor" is Bogor, the city. As plain() in pipeline/build.py
+const WHAT = new Set('county district province provincia provincea provincie department departamento département departement municipality município municipio city region región prefecture governorate regency kota kabupaten raion rayon kreis landkreis stadt borough council division shi xian qu of de the'.split(' '));
+const plain = s => norm(String(s || '').split(/([^\p{L}\p{N}]+)/u).filter(w => !WHAT.has(w.toLowerCase())).join('').replace(/([^市县縣区區郡])[市县縣区區郡]$/u, '$1')) || norm(s);
 /* Abroad, towns, districts and states come from different sources, and near a border they can disagree. The finer outline decides:
-   a town area that is a whole district (d: 1) says which district this is, and the district says which state it is in. */
+   the constituencies say which state this is, a town area as large as a district says which district, and the district says which state it is in. */
 async function agree(hits, lng, lat) {
-  const like = (a, b) => norm(a) === norm(b), own = [hits.town, ...(hits.town?.rest || [])].find(t => t?.props.d === 1)?.props;
-  if (own && hits.district?.props.country && ![own.name, own.local].some(n => n && (like(n, hits.district.props.name) || like(n, hits.district.props.local)))) {   // Seoul's city hall is in Jung-gu, not in the next district
-    const f = await nearest(hits.district.key, lng, lat, 3, p => like(p.name, own.name) || (own.local && like(p.local, own.local)));
+  const like = (a, b) => !!norm(a) && norm(a) === norm(b), size = (a, b) => a.rank - b.rank;   // rank: 4 more is twice the size
+  const named = (t, p) => [t.name, t.local].some(n => plain(n) && [p.name, p.local].some(o => plain(o) === plain(n))), towns = [hits.town, ...(hits.town?.rest || [])].filter(Boolean).map(t => t.props);
+  const says = ['pc', 'ac', 'school', 'zip'].map(id => hits[id]?.props).filter(p => p?.country && p.state).map(p => p.state), at = hits.state?.props;
+  let sure = !!at?.country && says.length > 1 && says.every(x => like(x, says[0]));
+  if (sure && !like(says[0], at.name)) {   // the Statue of Liberty stands on an island of New York in New Jersey's waters
+    const f = await nearest(hits.state.key, lng, lat, 5, p => like(p.name, says[0]) && like(p.country, at.country));
+    if (f) hits.state = f; else sure = false;
+  }
+  const land = hits.district?.props.country;
+  if (land && !towns.some(t => named(t, hits.district.props))) {   // Seoul's city hall is in Jung-gu, not in the next district
+    const f = await nearest(hits.district.key, lng, lat, 3, p => p.country === land && towns.some(t => named(t, p) && Math.abs(size(p, t)) <= 6));
     if (f) hits.district = f;
   }
   const d = hits.district?.props, s = hits.state?.props;
+  if (d?.country && s && size(d, s) >= 2 && towns.some(t => named(t, s) && Math.abs(size(t, s)) < 4)) return delete hits.district;   // the whole state is one city, and the old district is larger than it: one that reaches over Moscow from outside
   if (!d?.country || !d.state || !s || like(d.state, s.name)) return;
-  const f = s.o ? await nearest(hits.state.key, lng, lat, 5, p => like(p.name, d.state) && like(p.country, d.country)) : await nearest(hits.district.key, lng, lat, 3, p => like(p.state, s.name));
-  if (s.o) { if (f) hits.state = f; } else if (f) hits.district = f; else delete hits.district;   // Moscow is no part of the district around it
+  const coarse = s.o && !sure, f = coarse ? await nearest(hits.state.key, lng, lat, 5, p => like(p.name, d.state) && like(p.country, d.country)) : await nearest(hits.district.key, lng, lat, 3, p => like(p.state, s.name));
+  if (coarse) { if (f) hits.state = f; } else if (f) hits.district = f; else delete hits.district;   // Moscow is no part of the district around it
 }
 
 async function showHere(ll, opts = {}) {
@@ -1416,8 +1435,9 @@ async function showHere(ll, opts = {}) {
   // road warnings and protected areas (OpenStreetMap tile under the spot), read alongside the borders
   const envP = surroundings(ll, map ? map.getZoom() : 16).catch(e => { console.warn('surroundings', e); return null; });
   const hits = await lookup(ll.lng, ll.lat);
-  const post = hits.zip ? null : await nearestPostal(ll, hits.country?.props.iso2).catch(() => null);   // some countries have areas for their codes
-  if (post) hits.postal = { id: post.id, key: post.key, lng: post.lng, lat: post.lat, props: { ...post.props, km: post.d } };
+  const iso2 = hits.country?.props.iso2, sure = byNumber(hits), own = sure && await nearestPostal(ll, iso2, sure).catch(() => null);
+  const post = hits.zip ? null : own || await nearestPostal(ll, iso2).catch(() => null);   // some countries have areas for their codes
+  if (post) hits.postal = { id: post.id, key: post.key, lng: post.lng, lat: post.lat, props: { ...post.props, km: own ? null : post.d } };
   if (opts.mine && hits.country) store.set('country', { iso2: hits.country.props.iso2, name: hits.country.props.name });   // for SOS
   if (my !== sheetSeq) return;
   const top = topOf(hits);
@@ -1455,6 +1475,13 @@ const borough = (h, n) => /^(london|royal) borough of /i.test(n) && ['town', 'di
 // the district layer's area is the same as the town's (d: 1, pipeline/world.py) or as the whole state (pipeline/build.py)
 const twice = h => { const d = h.hits.district?.props; return !!d?.country && (!!(h.hits.state && d.d) || [h.hits.town, ...(h.hits.town?.rest || [])].some(t => t && (t.props.d === 1 || (norm(t.props.name) === norm(d.name) && norm(t.props.t) === norm(d.t))))); };
 const topOf = hits => LEVELS.find(id => hits[id] && !(id === 'district' && twice({ hits })));   // the smallest area with a row: it names the spot
+// the town at the spot and what it lies in (a municipality, a county that the district layer lacks), each place once
+function townsOf(hits) {
+  const had = (twice({ hits }) ? ['state'] : ['district', 'state']).map(k => hits[k]?.props).filter(Boolean);
+  const same = (a, b) => norm(a.name) === norm(b.name) && !(Math.abs(a.rank - b.rank) >= 4);   // rank: 4 more is twice the size. New York is a city, a county and a state, Berlin is one place
+  const fresh = ({ props: p }, i) => { if (i && had.some(x => same(x, p))) return false; had.push(p); return true; };
+  return hits.town ? [hits.town, ...(hits.town.rest || [])].filter(fresh) : [];
+}
 const shownRows = h => ROWS.filter(id => h.hits[id] && !(id === 'sea' && h.land) && !(id === 'hood' && borough(h, h.hits.hood.props.name)) && !(id === 'district' && twice(h)));
 
 function chainText(id, p) {
@@ -1473,12 +1500,7 @@ const abroad = key => { const [id, part] = key.split('--'); return id === 'distr
 const called = (id, part) => (part && ABROAD[id]) || AREA[id] || BY[id]?.label || '';   // part: a file of other countries
 const rowName = (id, p) => ({ sea: 'Sea zone', postal: 'Postal code', district: p.t || (p.country ? 'District / county' : 'District'), state: p.t || 'State', town: p.t || 'Town or municipality', country: p.t || 'Country' }[id] || p.kind || called(id));
 function rowHTML(id, h) {
-  if (id === 'town' && h.rest?.length) {   // what the town lies in: a municipality, a county that the district layer lacks. One row each, a name only once
-    const had = (here && twice(here) ? ['state'] : ['district', 'state']).map(k => here?.hits[k]?.props).filter(Boolean);
-    const same = (a, b) => norm(a.name) === norm(b.name) && !(Math.abs(a.rank - b.rank) >= 4);   // rank: 4 more is twice the size. New York is a city, a county and a state, Berlin is one place
-    const fresh = ({ props: p }, i) => { if (i && had.some(x => same(x, p))) return false; had.push(p); return true; };
-    return [h, ...h.rest].filter(fresh).map(x => rowHTML(id, { id: x.id, props: x.props, key: h.key })).join('');
-  }
+  if (id === 'town' && h.rest?.length) return townsOf(here ? here.hits : { town: h }).map(x => rowHTML(id, { id: x.id, props: x.props, key: h.key })).join('');
   const L = BY[id], p = h.props, extra = [];
   if (id === 'village') {
     if (p.gp && !here?.hits.panchayat) extra.push(`Gram panchayat: ${p.gp}`);
@@ -1497,7 +1519,7 @@ function rowHTML(id, h) {
   if (id === 'pc' && p.seats) extra.push(`${p.seats} seats`);
   if (id === 'postal') {
     extra.push([p.place, p.region].filter(Boolean).join(', '));
-    extra.push(`Nearest postal code, about ${Math.max(1, Math.round(p.km))} km away`);
+    if (p.km != null) extra.push(`Nearest postal code, about ${Math.max(1, Math.round(p.km))} km away`);
     if (['CA', 'NL', 'GB', 'IE', 'MT', 'CL', 'AR', 'BR', 'CN'].includes(p.cc)) extra.push('only the first part of the code');
   }
   if (id === 'ward' && p.city) extra.push(p.city);
@@ -1969,7 +1991,7 @@ async function fillMore(my) {
   const line = [streetLine(a.road || a.pedestrian, a.house_number, (a.country_code || '').toUpperCase()), a.suburb || a.neighbourhood, [a.city || a.town || a.village, a.postcode].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const zone = h.now?.zone, free = x && zone ? (await daily('holidays'))?.[(a.country_code || '').toUpperCase()] : null, today = zone && new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date());   // 2027-01-26
   const rows = x ? TAGS.rows(x.extratags || {}, line, zone, free ? free.find(([day]) => day === today)?.[1] || '' : undefined) : [], known = rows.some(r => r.k !== 'Address');
-  if (x !== undefined) h.more = `${rows.length ? `<div class="rows facts">${rows.map(r => htmlRow('#64748b', r.k, /^https?:/.test(r.url) ? out(r.url, r.v) : r.url ? `<a href="${esc(r.url)}">${esc(r.v)}</a>` : esc(r.v), r.small)).join('')}</div>` : ''}
+  if (x !== undefined) h.more = `${rows.length ? `<div class="rows facts">${rows.map(factRow).join('')}</div>` : ''}
     <p class="note">${known ? `${norm(x.name) === norm(h.title) ? '' : `Written down as “${esc(x.name)}”. `}From OpenStreetMap, by volunteers: call before you go. ${out(`https://www.openstreetmap.org/${encodeURIComponent(x.osm_type)}/${+x.osm_id}`, 'See or correct it')}` : `OpenStreetMap has no opening hours or phone number of this place yet. ${out(add, 'Add them')}`}</p>`;
   const b = box();
   if (b) b.innerHTML = h.more || `<p class="note">${navigator.onLine === false ? 'This needs a connection.' : 'OpenStreetMap’s service does not answer. Try again in a minute.'}</p>${MORE_BTN}`;
@@ -3025,7 +3047,7 @@ async function fillPlan(my) {   // below the borders: what lies on the river, or
   }
   if (near_.river.length) setNear(near_.list);
   const k = h.poi?.layer === 'spot' ? h.poi.props.k : h.poi?.layer === 'osm' && /peak|volcano/.test(h.poi.props.class || '') ? 'peak' : null, group = k ? KIND[k]?.[1] : null;
-  if (!group && !h.env?.parks?.length) return;
+  if (!group && !gated(h).length) return;
   if (!group) { box.innerHTML = permitHTML(h, 'park'); return; }
   const say = (stations, airport, spots) => {
     planList = spots;
@@ -3044,7 +3066,7 @@ async function fillPlan(my) {   // below the borders: what lies on the river, or
   if (my === sheetSeq && here === h && $('#planBox')) say(st, ap, sp.filter(p => p.d > 0.05).slice(0, 8).map(p => ({ layer: 'spot', fid: p.id, props: p.props, ll: { lng: p.lng, lat: p.lat }, d: p.d })));
 }
 function permitHTML(h, k) {   // is a permit needed, and where to get it (web/guides.js)
-  const G = window.GUIDE, state = norm(h.hits.state?.props.name || ''), india = isIndia(h.hits), hills = ['hike'].includes(KIND[k]?.[1]) || k === 'falls' || k === 'park';
+  const G = window.GUIDE, state = norm(h.hits.state?.props.name || ''), india = isIndia(h.hits), park = gated(h)[0], hills = ['hike'].includes(KIND[k]?.[1]) || k === 'falls' || (k === 'park' && (!!park || !inTown(h.env)));   // not for a city park
   if (!G) return '';
   const link = (u, t) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`, out = [];
   const near = ([x, y, km]) => Math.hypot((x - h.ll.lng) * Math.cos(y * Math.PI / 180), y - h.ll.lat) * 111.3 <= km, abroad = (G.world || []).find(x => x.name.test(h.title) && near(x.at));   // the same name elsewhere is another place
@@ -3053,10 +3075,10 @@ function permitHTML(h, k) {   // is a permit needed, and where to get it (web/gu
   if (sp) out.push(`${esc(sp.text)} ${link(sp.url, sp.site)}`);
   if (en) out.push(`Indian citizens from other states need an Inner Line Permit to enter this state. ${link(en[0], en[1])}. Foreign visitors have their own rules: check before you travel.`);
   if (tr) out.push(`${esc(tr.text)}${tr.url ? ` ${link(tr.url, tr.site)}` : ''}`);
-  if (!tr && !abroad && hills) out.push(h.env?.parks?.length ? `This spot is inside a protected area${h.env.parks[0].name ? ` (${esc(h.env.parks[0].name)})` : ''}. Entry usually needs a ticket or permit: ask the park or forest office first.`
+  if (!tr && !abroad && hills) out.push(park ? `This spot is inside a protected area${park.name ? ` (${esc(park.name)})` : ''}. ${india ? 'Entry usually needs a ticket or permit: ask the park or forest office first.' : 'Some ask for a ticket or a permit: check the official site before you go.'}`
     : india ? 'If the way goes through a reserve forest, ask the local forest range office for permission first.' : 'Parks and reserves may need a ticket or permit: check the official site of the park or region.');
   if (hills) out.push('Before you set out: carry ID, water and a torch, start early, tell someone your plan, and save this area for offline use (Layers → Offline). SOS shows the local emergency numbers.');
-  return out.length ? `<h3 class="sh-h">Permission and safety</h3><ul class="tips">${out.map(t => `<li>${t}</li>`).join('')}</ul><p class="note">Rules, seasons and fees change, and trails close in monsoon or fire season. Checked ${esc(G.checked)}: the official site has the last word.</p>` : '';
+  return out.length ? `<h3 class="sh-h">Permission and safety</h3><ul class="tips">${out.map(t => `<li>${t}</li>`).join('')}</ul><p class="note">Rules, seasons and fees change, and trails close in ${india ? 'the monsoon' : 'bad weather'} or fire season. Checked ${esc(G.checked)}: the official site has the last word.</p>` : '';
 }
 
 /* ------------------------------------------------------------------ about a place: Wikipedia, Wikidata, weather (about.js asks, this draws) */
@@ -3064,6 +3086,7 @@ const lookUp = () => !!window.ABOUT && store.get('about', true);   // the switch
 const myLang = () => { const l = store.get('lang', null) || (navigator.language || 'en').split('-')[0]; return ABOUT.LANGS[l] ? l : 'en'; };
 const out = (url, text) => `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>`;
 const PLAIN = /^(address|street|house|residential|shop|grocery|supermarket|clothing_store|convenience|alcohol_shop|bakery|butcher|restaurant|fast_food|cafe|bar|beer|ice_cream|food_court|bus|bus_stop|atm|bank|fuel|charging_station|pharmacy|chemist|doctors|dentist|clinic|parking|toilets|building|playground|pitch|post|post_office|laundry|hairdresser|car|bicycle|waste_basket|drinking_water|gate|entrance)$/;
+const factRow = r => htmlRow('#64748b', r.k, /^https?:/.test(r.url) ? out(r.url, r.v) : r.url ? `<a href="${esc(r.url)}">${esc(r.v)}</a>` : esc(r.v), r.small);   // a web page opens beside the app, a phone number or e-mail address in its own app
 const unescaped = s => { try { return decodeURIComponent(s); } catch { return s; } };   // a stray % in a link that someone typed
 function subjects(h) {   // what an article can be about: the place itself, then the areas around it. q = Wikidata number, if known
   const list = [], p = h.poi?.props || {};
@@ -3072,7 +3095,7 @@ function subjects(h) {   // what an article can be about: the place itself, then
     const wiki = /^https?:\/\/([a-z-]+)\.(?:m\.)?wikipedia\.org\/wiki\/([^?#]+)/.exec(p.wiki || ''), title = wiki && unescaped(wiki[2]).replace(/_/g, ' ');
     if (!(h.poi.layer === 'osm' && (!p.name || PLAIN.test(p.class || '') || PLAIN.test(p.subclass || '')))) add(p.name, poiKind(h.poi), { q: p.q || p.wd, title: title || p.title, lang: wiki?.[1] || p.lang, place: true });
   } else if (h.river) add(h.river, 'River', { place: true });
-  const top = topOf(h.hits), area = id => { const x = h.hits[id]; for (const a of x ? [x.props, ...(x.rest || []).map(r => r.props)] : []) add(a.name, rowName(id, a), { q: a.wd, id }); };
+  const top = topOf(h.hits), area = id => { for (const { props: a } of id === 'town' ? townsOf(h.hits) : h.hits[id] ? [h.hits[id]] : []) add(a.name, rowName(id, a), { q: a.wd, id }); };
   if (top && top !== 'country') area(top);
   if (ABOUT.qid(h.hits.hood?.props.wd)) area('hood');
   ['town', 'taluk', twice(h) ? '' : 'district', 'state'].forEach(area);
@@ -3095,7 +3118,7 @@ function aboutHTML(h, i, a) {
     : `<div class="wiki">${p?.pic ? `<a class="pic" href="${esc(p.pic.page)}" target="_blank" rel="noopener" aria-label="Picture: author and licence on Wikimedia Commons"><img src="${esc(p.pic.src)}" alt="" width="${+p.pic.w}" height="${+p.pic.h}"></a>` : ''}
       ${p?.text || a.say ? `<p${p?.text ? ` lang="${esc(p.lang)}" dir="auto"` : ''}>${esc(p?.text || a.say)}</p>` : ''}</div>
       <div class="read">${p ? out(p.url, 'Read more on Wikipedia') : ''}${p && a.langs.length > 1 ? `<label>in <select data-lang aria-label="Language of the article">${a.langs.map(l => `<option value="${l}"${l === p.lang ? ' selected' : ''}>${esc(ABOUT.LANGS[l])}</option>`).join('')}</select></label>` : ''}${a.guide ? out(a.guide, 'Travel guide (Wikivoyage)') : ''}${a.gallery ? out(a.gallery, 'More photos') : ''}</div>
-      ${rows.length ? `<div class="rows facts">${rows.map(r => htmlRow('#64748b', r.k, r.url ? out(r.url, r.v) : esc(r.v), r.small)).join('')}</div>` : ''}
+      ${rows.length ? `<div class="rows facts">${rows.map(factRow).join('')}</div>` : ''}
       <p class="note">${p ? 'Text: Wikipedia (CC BY-SA 4.0). ' : ''}${a.q && rows.length ? `Facts: ${out(`https://www.wikidata.org/wiki/${a.q}`, 'Wikidata')}. ` : ''}${p?.pic ? `Picture: ${out(p.pic.page, 'author and licence')}. ` : ''}Written by volunteers.</p>`;
   return `<h3 class="sh-h">About ${esc(s.name)}</h3>${chips}${body}`;
 }

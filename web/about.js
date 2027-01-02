@@ -97,6 +97,11 @@ async function facts(e, lang) {   // [{k, v, small, url}] : plain text, escaped 
   if (post.length && post.length <= 4) put('Postal code', post.join(', '));
   if (dial.length && dial.length <= 3) put('Area code', dial.join(', '));
   if (plate.length && plate.length <= 3) put('Number plates', plate.join(', '));
+  const street = best(e, 'P6375').map(valueOf).filter(t => typeof t?.text === 'string'), at = street.find(t => t.language === lang) || street.find(t => t.language === 'en') || street[0];
+  if (at) put('Address', at.text.slice(0, 160));
+  const phone = text('P1329').find(t => /^\+?[\d ()./-]{5,28}$/.test(t)), mail = text('P968').map(t => t.replace(/^mailto:/i, '')).find(t => /^[\w.+-]{1,64}@[\w-]+(\.[\w-]+)+$/.test(t));
+  if (phone) put('Phone', phone, '', `tel:${phone.replace(/^(\+.*)\(0\)/, '$1').replace(/[^\d+]/g, '')}`);
+  if (mail) put('E-mail', mail, '', `mailto:${mail}`);
   const site = text('P856').find(u => /^https?:\/\//.test(u));
   if (site) put('Official website', site.replace(/^https?:\/\/(www\.)?|\/$/g, '').slice(0, 48), '', site);
   return rows;
