@@ -128,6 +128,13 @@ async def extras(b, site, out, notes):
     for q in ("california", "france", "kolar", "japan", "karnataka", "nigeria"): await step(f"divided {q}", lambda: divided(q))
     for q in ("france", "california", "indonesia"): await step(f"download {q}", lambda: save(q))
     for q in ("221b baker street london", "mg road bengaluru"): await step(f"address {q}", lambda: address(q))
+
+    async def more(q, streets):   # opening hours, phone, website
+        if streets: await address(q)
+        else: await pg.goto(f"{site}?live={int(time.time())}#map=4/25/40", timeout=60000); await pg.wait_for_timeout(5000); await pg.fill("#q", q); await pg.wait_for_selector("#results li[data-i='0']", timeout=20000); await pg.wait_for_timeout(2500)
+        await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("[data-act=more]", timeout=40000); await pg.wait_for_timeout(3000); await pg.click("[data-act=more]"); await pg.wait_for_selector("#moreBox .row, #moreBox .note", timeout=40000)
+        await pg.screenshot(path=out / f"more-{re.sub('[^a-z0-9]+', '-', q)}.jpg", type="jpeg", quality=80); return f"{await pg.inner_text('#sheet .sh-title')} | {await flat('#moreBox')}"
+    for q, streets in (("mavalli tiffin rooms bengaluru", True), ("louvre", False), ("taj mahal palace hotel mumbai", True), ("british museum", False)): await step(f"more {q}", lambda: more(q, streets))
     await ctx.close()
 
 

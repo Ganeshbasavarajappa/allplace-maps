@@ -88,6 +88,11 @@ async def outside(pg, broken=False):
         if u.netloc == "earthquake.usgs.gov":
             quake = lambda m, at, where: {"type": "Feature", "properties": {"mag": m, "place": where, "time": at, "type": "earthquake", "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000shs2"}, "geometry": {"type": "Point", "coordinates": [135.6, 34.1, 64]}}
             return await give({"type": "FeatureCollection", "features": [quake(5.7, 1777714121537, "12 km SSW of <b>Kōya</b>, Japan"), quake(4.5, 1786952179360, "7 km NW of Takatsuki, Japan")] if q["latitude"] == "35.0" or q["latitude"] == "35.1" else []})
+        if u.netloc == "nominatim.openstreetmap.org":
+            one = lambda i, name, tags, kind="man_made/tower", at=(48.8583, 2.2945), **more: {"osm_type": "way", "osm_id": i, "lat": str(at[0]), "lon": str(at[1]), "category": kind.split("/")[0], "type": kind.split("/")[1], "boundingbox": [str(at[0] - 0.0005), str(at[0] + 0.0005), str(at[1] - 0.0005), str(at[1] + 0.0005)],
+                "name": name, "namedetails": {"name": name, **more}, "address": {"road": "Avenue Gustave Eiffel", "house_number": "5", "city": "Paris", "postcode": "75007", "country_code": "fr"}, "extratags": tags}
+            return await give([one(1, "Hotel Eiffel Tower", {"opening_hours": "24/7", "stars": "4"}, "tourism/hotel"), one(2, "Eiffel Tower", {"opening_hours": "24/7", "stars": "3"}, "tourism/hotel"), one(3, "Eiffel Tower", {"wikidata": "Q999", "rooms": "5", "stars": "2"}), one(4, "Eiffel Tower", {"opening_hours": "24/7", "rooms": "7", "stars": "1"}, at=(48.870, 2.2945)),
+                               one(5013364, "Tour Eiffel", {"opening_hours": "24/7", "wikidata": "Q243", "contact:website": "https://www.toureiffel.paris/", "charge": "36.70 EUR", "fee": "yes", "contact:phone": "+33 892 70 12 39"}, **{"name:fr": "Tour Eiffel"})])
         if u.netloc == "power.larc.nasa.gov":   # Tokyo, as it answers
             year = lambda v: dict(zip("JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC ANN".split(), v))
             return await give({"type": "Feature", "geometry": {"type": "Point", "coordinates": [139.75, 35.68, 38.67]}, "header": {"range": "25-year Meteorological and Solar Monthly & Annual Climatologies (January 2001 - December 2025)"}, "properties": {"parameter": {
@@ -95,7 +100,7 @@ async def outside(pg, broken=False):
                 "T2M": year([4.66, 5.58, 8.8, 13.48, 18.22, 21.77, 25.54, 26.86, 23.61, 18.13, 12.72, 7.31, 15.61]), "T2M_RANGE": year([8.12, 8.65, 9.26, 9.37, 8.75, 7.5, 7.16, 7.37, 7.06, 7.33, 7.97, 8.08, 8.05])}}})
         if u.netloc == "commons.wikimedia.org":
             lat, lng = map(float, q["ggscoord"].split("|"))
-            shot = lambda i, name, a, o, about="", by="<a href='//x.org/u'>Ann <b>Other</b></a>", licence="CC BY-SA 4.0", mime="image/jpeg": {"pageid": i, "ns": 6, "title": f"File:{name}", "coordinates": [{"lat": lat + a, "lon": lng + o}], "imageinfo": [{"mime": mime, "thumburl": f"https://upload.wikimedia.org/thumb/{i}.jpg",
+            shot = lambda i, name, a, o, about="", by="<a href='//x.org/u'>Ann <b>Other</b></a>", licence="CC BY-SA 4.0", mime="image/jpeg": {"pageid": i, "ns": 6, "title": f"File:{name}", "coordinates": [{"lat": lat + a, "lon": lng + o}], "imageinfo": [{"mime": mime, "thumburl": f"https://thumb.wikimedia.org/wikipedia/commons/thumb/{i}.jpg?utm_source=commons.wikimedia.org",
                 "thumbwidth": 320, "thumbheight": 213 if i % 2 else 480, "descriptionurl": f"https://commons.wikimedia.org/wiki/File:{i}", "extmetadata": {k: {"value": v} for k, v in (("Artist", by), ("LicenseShortName", licence), ("ImageDescription", about)) if v}}]}
             far = [] if q["ggsradius"] == "1000" else [shot(9, "Hill far away.jpg", 0.05, 0.05)]
             return await give({"query": {"pages": [shot(3, "Third <i>gate</i>.jpg", 0.004, 0), shot(1, "Gate.jpg", 0.001, 0, "<p>The <b>gate</b> in \"spring\"</p>"), shot(2, "Gate again.jpg", 0.001, 0), shot(4, "Map.png", 0.002, 0, mime="image/png"), shot(5, "No licence.jpg", 0.003, 0, licence=""), shot(6, "Nude model.jpg", 0.003, 0.001),
@@ -118,10 +123,10 @@ async def outside(pg, broken=False):
         if not got:
             return await give({"query": {"pages": [{"title": t, "missing": True}]}})
         return await give({"query": {"pages": [{"pageid": 1, "title": t, "extract": got[0], "fullurl": f"https://{lang}.wikipedia.org/wiki/{t}", "pageprops": {"wikibase_item": got[1]},
-                                                **({"thumbnail": {"source": "https://upload.wikimedia.org/p.jpg", "width": 480, "height": 640}, "pageimage": "Some_picture.jpg"} if got[2] else {})}]}})
-    await pg.route(re.compile(r"https://([a-z]+\.wikipedia|www\.wikidata|commons\.wikimedia)\.org/|https://power\.larc\.nasa\.gov/|https://((air-quality|marine)-)?api\.open-meteo\.com/|https://earthquake\.usgs\.gov/"), answer)
+                                                **({"thumbnail": {"source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/p.jpg?utm_source=en.wikipedia.org", "width": 480, "height": 640}, "pageimage": "Some_picture.jpg"} if got[2] else {})}]}})
+    await pg.route(re.compile(r"https://([a-z]+\.wikipedia|www\.wikidata|commons\.wikimedia)\.org/|https://power\.larc\.nasa\.gov/|https://nominatim\.openstreetmap\.org/|https://((air-quality|marine)-)?api\.open-meteo\.com/|https://earthquake\.usgs\.gov/"), answer)
     im = io.BytesIO(); Image.linear_gradient("L").resize((120, 160)).convert("RGB").save(im, "JPEG")
-    await pg.route("https://upload.wikimedia.org/**", lambda r: r.fulfill(status=200, content_type="image/jpeg", body=im.getvalue()))
+    await pg.route(re.compile(r"https://(upload|thumb)\.wikimedia\.org/"), lambda r: r.fulfill(status=200, content_type="image/jpeg", body=im.getvalue()))
 
 
 async def main():
@@ -208,6 +213,8 @@ async def main():
             await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#aboutBox .wiki", timeout=20000); await pg.wait_for_timeout(1800); t = await sheet(); await pg.screenshot(path=OUT / "world_eiffel.png")
             check(t.startswith("Eiffel Tower") and "UNESCO World Heritage Site" in t and "330 m" in t and "Stephen Sauvestre" in t and "59,00,000" in t and "1889" in t, f"a landmark's card: {t[:500]!r}")
             check(0 < t.find("wrought-iron") < t.find("Tap for its capital"), "the article comes before the borders for a landmark")
+            await pg.wait_for_selector("#nowRow .row", timeout=10000); await pg.click("[data-act=more]"); await pg.wait_for_selector("#moreBox .row", timeout=15000); m = await sheet("#moreBox")
+            check("Opening hours\nOpen now\nDay and night, every day" in m and "Entry\n36.70 EUR" in m and "Address\nAvenue Gustave Eiffel 5" not in m and "5 Avenue Gustave Eiffel, Paris 75007" in m and "stars" not in m and "Written down as “Tour Eiffel”" in m, f"opening hours and tickets of the very landmark, not of a hotel or a copy of its name: {m!r}")
             r = await find("himalaya"); check("Himalaya" in r[0] and "Natural region" in r[0], f"seas, deserts and mountain ranges: {r[:2]}")
             r = await find("mount everest"); check("China / Nepal" in r[0], f"a mountain in two countries: {r[:1]}")
             await pg.click("#results li[data-i='0']"); await pg.wait_for_function("document.querySelector('#planBox')?.textContent.includes('Permission')", timeout=20000); t = await sheet("#planBox")
@@ -298,6 +305,7 @@ async def main():
                 t = await spot("bord" + at[:5], at, 11, None); check(f"Local authority\n{district}" in t and f"Nation\n{nation}" in t and t.split("\n")[1].endswith(f"{nation}, United Kingdom"), f"on the border, in {nation}: {t[:160]!r}")
             # ---- a country's card
             await pg.goto(url("jp", "map=4/36/138")); await pg.wait_for_timeout(2500); await find("japan"); await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#factBox .row", timeout=20000); await pg.evaluate("document.querySelector('#aboutBox').scrollIntoView()"); await pg.wait_for_selector("#aboutBox .wiki", timeout=15000); await pg.wait_for_timeout(1500); t = await sheet()
+            await pg.click("#factBox [data-act=climate]"); await pg.wait_for_selector("#factBox .clim svg", timeout=10000); check("Hottest in August: 25 °C by day, 18 °C at night" in await sheet("#climBox"), "the climate of the capital")
             d = await sheet("#inBox"); check(d.startswith("47 states, provinces or regions in Japan") and "Aichi" in d, f"the prefectures of Japan: {d[:100]!r}")
             await pg.evaluate("document.querySelector('#grip').click()"); await pg.evaluate("document.querySelector('#factBox').scrollIntoView()"); await pg.wait_for_timeout(400); await pg.screenshot(path=OUT / "world_country.png")
             for want in ("In Tokyo now", "Drives on the left", "Naruhito", "National Diet", "Mount Fuji 3,776 m", "Life expectancy", "$46,100", ".jp", "26 sites", "Kimigayo", "January 2026", "3 h 30 min ahead of you", "100 volts", "Plug types A (two flat pins), B (", "Japan is an island country", "Coming of Age Day", "Foundation <b>Day</b>",

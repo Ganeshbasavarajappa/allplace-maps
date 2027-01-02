@@ -1550,7 +1550,7 @@ function renderHere() {
     <div class="actions main"><button class="primary" data-act="dir">${ICON.go}Directions</button>
       <button data-act="save" aria-pressed="${saved}">${ICON.star}${saved ? 'Saved' : 'Save'}</button>
       <button data-act="share">${ICON.share}Share</button></div>
-    ${here.warnTop ? warnHTML() : ''}
+    ${hasMore(here.poi) ? `<div id="moreBox">${here.more || MORE_BTN}</div>` : ''}${here.warnTop ? warnHTML() : ''}
     ${here.poi ? `<div class="rows">${poiHTML(here.poi)}</div>` : ''}${here.poi || here.river ? `${about}<div id="planBox"></div>` : ''}
     <div class="rows">${relief() ? elev : ''}${shownRows(here).map(id => rowHTML(id, hits[id])).join('')}${relief() ? '' : elev}<div id="nowRow">${nowHTML()}</div><div id="quakeRow">${here.quake || ''}</div><div id="parkRow">${parkHTML()}</div></div>
     ${here.poi || here.river ? '' : `${about}<div id="planBox"></div>`}
@@ -1901,21 +1901,27 @@ function findAddress(text) {   // rows like those of search(), null when neither
   }
   return addr.kept.get(key);
 }
+async function inTurn(url, args) {   // Photon and Nominatim: one request after the other, 1.1 s apart
+  const at = addr.last = Math.max(Date.now(), addr.last + 1100);   // its turn, taken before the wait
+  await new Promise(r => setTimeout(r, at - Date.now()));
+  const stop = new AbortController(), late = setTimeout(() => stop.abort(), 12000);
+  try {
+    const r = await fetch(`${url}?${new URLSearchParams(args)}`, { signal: stop.signal });
+    if (!r.ok) throw new Error(`${r.status} ${url}`);
+    return await r.json();
+  } finally { clearTimeout(late); }
+}
+const NOMINATIM = 'https://nominatim.openstreetmap.org/';
 async function askAddress(q, close) {
-  const ask = async (url, args) => {
-    const at = addr.last = Math.max(Date.now(), addr.last + 1100);   // its turn, taken before the wait
-    await new Promise(r => setTimeout(r, at - Date.now()));
-    const stop = new AbortController(), late = setTimeout(() => stop.abort(), 12000); try { const r = await fetch(`${url}?${new URLSearchParams(args)}`, { signal: stop.signal }); if (!r.ok) throw new Error(`${r.status} ${url}`); return await r.json(); } finally { clearTimeout(late); }
-  };
   let found = null;
   try {
-    found = (await ask('https://photon.komoot.io/api/', { q, limit: '10', lang: 'en', ...(close ? { lat: close.lat.toFixed(1), lon: close.lng.toFixed(1) } : {}) })).features.map(f => {
+    found = (await inTurn('https://photon.komoot.io/api/', { q, limit: '10', lang: 'en', ...(close ? { lat: close.lat.toFixed(1), lon: close.lng.toFixed(1) } : {}) })).features.map(f => {
       const p = f.properties, line = streetLine(p.street, p.housenumber, p.countrycode), what = p.osm_key === 'highway' ? 'street' : p.housenumber && !p.name ? 'address' : p.osm_value;
       return { name: p.name || line || p.postcode, near: [p.name ? line : '', p.locality || p.district, [p.city || p.county, p.postcode].filter(Boolean).join(' ')], far: [p.state, p.country], cc: p.countrycode, what, ll: { lng: +f.geometry.coordinates[0], lat: +f.geometry.coordinates[1] } };
     });
   } catch (e) { console.warn('photon', e); }
   if (!found) try {
-    found = (await ask('https://nominatim.openstreetmap.org/search', { q, format: 'jsonv2', addressdetails: '1', limit: '10', 'accept-language': 'en' })).map(x => {
+    found = (await inTurn(`${NOMINATIM}search`, { q, format: 'jsonv2', addressdetails: '1', limit: '10', 'accept-language': 'en' })).map(x => {
       const a = x.address || {}, cc = (a.country_code || '').toUpperCase(), line = streetLine(a.road, a.house_number, cc), what = x.category === 'highway' ? 'street' : a.house_number && !x.name ? 'address' : x.type;
       return { name: x.name || line || String(x.display_name || '').split(',')[0], near: [x.name && x.name !== a.road ? line : '', a.suburb || a.neighbourhood, [a.city || a.town || a.village || a.county, a.postcode].filter(Boolean).join(' ')], far: [a.state, a.country], cc, what, ll: { lng: +x.lon, lat: +x.lat } };
     });
@@ -1931,6 +1937,42 @@ async function askAddress(q, close) {
     rows.push({ l: '_osm', addr: true, n: x.name, p, c: [x.ll.lng, x.ll.lat], poi: { layer: 'osm', fid: 0, props: { name: x.name, class: String(x.what || 'place') }, ll: x.ll } });
   }
   return rows;
+}
+/* Opening hours, phone, website … of a named shop, hotel or sight: what OpenStreetMap knows (web/tags.js puts it into words), by way of
+   Nominatim. Asked only when the button is pressed: its rules. */
+const BARE = /^(address|street|house|residential|building|yes|bus|bus_stop|gate|entrance|waste_basket|drinking_water|peak|volcano|saddle|water|city|town|village|hamlet|suburb|neighbourhood|quarter|locality|borough|isolated_dwelling|farm|administrative|postcode|region|river|canal|island|pass|glacier|lake|square|bridge|canyon|primary|secondary|tertiary|trunk|motorway|unclassified|living_street|pedestrian|footway|track|path)$/;
+const hasMore = p => !!window.TAGS && !!p?.props.name && ['osm', 'spot', 'wiki'].includes(p.layer) && ![p.props.class, p.props.subclass, p.layer === 'spot' && p.props.k].some(x => x && BARE.test(x));
+const MORE_BTN = '<button class="ask" data-act="more">Opening hours, phone and website</button>';
+/* The very place, never another one of its name or beside it: the same Wikidata number where both have one; otherwise the same name (in any
+   language), the same kind, and the nearest within 100 m for a shop and 300 m for a sight, or the spot lies inside it. */
+const GENERIC = /^(shop|office|place|attraction|information|sport|sports_centre|pitch|lodging|railway|music|art_gallery|town_hall|hindu|muslim|christian|buddhist|sikh|jain|jewish|taoist|shinto|bahai)$/;   // the street map's own word for many kinds
+const A_SIGHT = x => (/^(tourism|historic|leisure|natural|man_made|building|waterway)$/.test(x.category) && !/^(hotel|hostel|guest_house|motel|apartment|information|picnic_site)$/.test(x.type))
+  || /^(place_of_worship|theatre|cinema|arts_centre|library|university|college|marketplace|planetarium|monastery|public_bath|boat_rental|conference_centre|events_venue|mall|department_store|fountain|clock)$/.test(x.type);
+async function findMore({ layer, props }, ll) {   // as Nominatim gives it, null if it isn't there
+  const args = { format: 'jsonv2', extratags: '1', namedetails: '1', addressdetails: '1', 'accept-language': 'en' }, mine = [props.name, props.en].map(n => norm(n)).filter(Boolean);
+  const q = window.ABOUT?.qid(props.q || props.wd), word = props.subclass || props.class || '', shop = layer === 'osm';
+  const far = x => { const [s, n, w, e] = (x.boundingbox || []).map(Number); return ll.lat >= s && ll.lat <= n && ll.lng >= w && ll.lng <= e ? 0 : distKm(ll, { lat: +x.lat, lng: +x.lon }) * 1000; };
+  const it = x => {
+    const wd = x?.extratags?.wikidata;
+    if (!x?.osm_id || (q && wd)) return !!x?.osm_id && wd.split(';').includes(q);
+    return [x.name, ...Object.values(x.namedetails || {})].some(n => mine.includes(norm(n))) && far(x) <= (shop ? 100 : 300) && (shop ? !word || GENERIC.test(word) || x.type === word || x.type === 'place_of_worship' : A_SIGHT(x));
+  };
+  if (shop) { const x = await inTurn(`${NOMINATIM}reverse`, { ...args, lat: ll.lat.toFixed(6), lon: ll.lng.toFixed(6), zoom: '18', layer: 'poi' }); if (it(x)) return x; }
+  const d = shop ? 0.002 : 0.02, list = await inTurn(`${NOMINATIM}search`, { ...args, q: props.en || props.name, limit: '10', bounded: '1', viewbox: [ll.lng - d, ll.lat + d, ll.lng + d, ll.lat - d].map(v => v.toFixed(5)).join() });
+  return list.filter(it).sort((a, b) => far(a) - far(b) || Object.keys(b.extratags || {}).length - Object.keys(a.extratags || {}).length)[0] || null;
+}
+async function fillMore(my) {
+  const h = here, box = () => (my === sheetSeq && here === h ? $('#moreBox') : null);
+  if (!h?.poi || !box()) return;
+  box().innerHTML = '<div class="hold">Asking OpenStreetMap…</div>';
+  const x = await findMore(h.poi, h.poi.ll || h.ll).catch(e => { console.warn('more', e); return undefined; }), a = x?.address || {}, add = `https://www.openstreetmap.org/note/new#map=18/${h.ll.lat.toFixed(5)}/${h.ll.lng.toFixed(5)}`;
+  const line = [streetLine(a.road || a.pedestrian, a.house_number, (a.country_code || '').toUpperCase()), a.suburb || a.neighbourhood, [a.city || a.town || a.village, a.postcode].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const zone = h.now?.zone, free = x && zone ? (await daily('holidays'))?.[(a.country_code || '').toUpperCase()] : null, today = zone && new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date());   // 2027-01-26
+  const rows = x ? TAGS.rows(x.extratags || {}, line, zone, free ? free.find(([day]) => day === today)?.[1] || '' : undefined) : [], known = rows.some(r => r.k !== 'Address');
+  if (x !== undefined) h.more = `${rows.length ? `<div class="rows facts">${rows.map(r => htmlRow('#64748b', r.k, /^https?:/.test(r.url) ? out(r.url, r.v) : r.url ? `<a href="${esc(r.url)}">${esc(r.v)}</a>` : esc(r.v), r.small)).join('')}</div>` : ''}
+    <p class="note">${known ? `${norm(x.name) === norm(h.title) ? '' : `Written down as “${esc(x.name)}”. `}From OpenStreetMap, by volunteers: call before you go. ${out(`https://www.openstreetmap.org/${encodeURIComponent(x.osm_type)}/${+x.osm_id}`, 'See or correct it')}` : `OpenStreetMap has no opening hours or phone number of this place yet. ${out(add, 'Add them')}`}</p>`;
+  const b = box();
+  if (b) b.innerHTML = h.more || `<p class="note">${navigator.onLine === false ? 'This needs a connection.' : 'OpenStreetMap’s service does not answer. Try again in a minute.'}</p>${MORE_BTN}`;
 }
 const addrRow = text => ({ go: 'addr', n: 'Search streets and addresses', p: `“${text.trim().slice(0, 60)}” anywhere in the world`, text });
 const addrNone = res => `<li class="empty">${res ? 'No street or address found. Add the town or the country, or try another spelling.' : navigator.onLine === false ? 'Streets and addresses need a connection.' : 'The address search does not answer. Try again in a minute.'}</li>`;
@@ -3123,7 +3165,7 @@ async function fillClimate(my) {
   if (!h || !box() || !lookUp()) return;
   box().innerHTML = '<div class="hold">Looking up the usual weather…</div>';
   const [c, elev] = await Promise.all([ABOUT.climate(h.ll).catch(() => null), h.elev ?? heightAt(h.ll.lng, h.ll.lat, !!h.land).catch(() => null)]);
-  if (c) h.clim = climateHTML(c, elev, h.hits.country?.props.iso2 === 'US');
+  if (c) h.clim = climateHTML(c, elev, h.us || h.hits.country?.props.iso2 === 'US');
   const b = box();
   if (b) b.innerHTML = h.clim || `<p class="note">The climate service does not answer. Try again in a minute.</p>${CLIMATE}`;
 }
@@ -3226,7 +3268,7 @@ function factsHTML(c, f, live) {   // live: {now, lead} as they arrive
   const row = (k, v, small = '', color = '#334155') => (v ? htmlRow(color, k, esc(v), small) : ''), fig = (k, v, unit = '') => (v ? row(k, `${v[0]}${unit}`, v[1] ? `In ${v[1]}` : '') : '');
   const part = (title, rows) => (rows.some(Boolean) ? `<h3 class="sh-h">${title}</h3><div class="rows facts">${rows.join('')}</div>` : '');
   const t = f.tz ? window.ABOUT?.clock(f.tz) : null, w = live.now, us = c.c === 'US', big = n => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} million` : Number(n).toLocaleString(NUM));
-  return part(`In ${esc(c.cap || c.n)} now`, [row('Local time', t?.text, [t?.diff, f.tzn ? `the country has ${f.tzn} time zones` : ''].filter(Boolean).join(' · ').replace(/^./, x => x.toUpperCase()), '#0284c7'), w ? row('Weather', `${degrees(w.temp, us)}${w.sky ? `, ${w.sky}` : ''}`, nowText(w, us, false)[1], '#0284c7') + weekHTML(w, us) : ''])
+  return part(`In ${esc(c.cap || c.n)} now`, [row('Local time', t?.text, [t?.diff, f.tzn ? `the country has ${f.tzn} time zones` : ''].filter(Boolean).join(' · ').replace(/^./, x => x.toUpperCase()), '#0284c7'), w ? row('Weather', `${degrees(w.temp, us)}${w.sky ? `, ${w.sky}` : ''}`, nowText(w, us, false)[1], '#0284c7') + weekHTML(w, us) + `<div id="climBox">${here?.clim || CLIMATE}</div>` : ''])
     + part('Good to know', [row('Traffic', f.side ? `Drives on the ${f.side}` : ''), row('Emergency', live.sos), row('Electricity', live.power?.[1] ? `${live.power[1]} volts` : '', live.power?.[0] ? `Plug type${live.power[0].length > 1 ? 's' : ''} ${[...live.power[0]].map(t => `${t} (${PLUG[t]})`).join(', ')}` : ''), live.free ? htmlRow('#334155', 'Public holidays', live.free.map(esc).join('<br>'), 'For the whole country; regions may have more') : '', row('Exchange rate', ...(live.rate || [''])), live.visa || '', live.advice || '', row('National day', f.hol), row('Internet', f.tld, f.net ? `${f.net[0]} of the people are online (${f.net[1]})` : ''), row('World Heritage', f.whs ? `${f.whs} site${f.whs === 1 ? '' : 's'}` : '')])
     + part('Government', [row('Head of state', live.lead?.head), row('Head of government', live.lead?.gov), live.lead?.site ? htmlRow('#334155', 'Official website', out(live.lead.site, live.lead.site.replace(/^https?:\/\/(www\.)?|\/$/g, '').slice(0, 48))) : '', row('System', f.gov), row('Parliament', f.leg), row('Divided into', f.adm), row('Voting', f.vote), row('Independence', f.ind)])
     + part('Land and climate', [row('Climate', f.cli), row('Land', f.ter), row('Highest point', f.hi), row('Lowest point', f.lo), row('Coast', f.coast), fig('Forest', f.forest, ' of the land'), row('Natural hazards', f.haz)])
@@ -3247,7 +3289,7 @@ async function fillFacts(c, my) {
   draw();
   fillSights(my, c.c, '', c.n); fillInside(my, 'country', c.m || c.n);
   if (!lookUp()) return;
-  here = { ll: { lng: (f.at || c.ll || [0, 0])[0], lat: (f.at || c.ll || [0, 0])[1] }, hits: {}, title: c.n, land: true, subjects: [{ name: c.n, kind: 'Country', q: f.q, brief: true }] };
+  here = { ll: { lng: (f.at || c.ll || [0, 0])[0], lat: (f.at || c.ll || [0, 0])[1] }, hits: {}, title: c.n, land: true, us: c.c === 'US', subjects: [{ name: c.n, kind: 'Country', q: f.q, brief: true }] };
   watchAbout(my);
   if (f.q) ABOUT.leaders(f.q, myLang()).then(x => { live.lead = x; draw(); }).catch(() => {});
   const at = f.at || c.ll;
@@ -3666,7 +3708,7 @@ function aboutPanel() {
     ${window.ABOUT ? `<label><input type="checkbox" data-look ${lookUp() ? 'checked' : ''}>Articles, photos, facts and weather for the places you tap</label>
     <label class="pick">Language of the articles <select data-lang aria-label="Language of the articles">${Object.entries(ABOUT.LANGS).map(([l, n]) => `<option value="${l}"${l === myLang() ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
     <p>Borders that change as you zoom: country, state, district, then taluk, gram panchayat and village in India, and towns and municipalities in other countries. Overlays add parliament constituencies of 14 countries, state assembly constituencies in India, the USA and Australia, PIN, ZIP and postcode areas, police station limits, wards of 23 Indian cities, the UK and South Africa, neighbourhoods and sea borders. Tap anywhere, on land or at sea, to see every jurisdiction for that spot, its height above sea level, the local time, the weather and the climate through the year, what Wikipedia and Wikidata know about the place, and photos taken around it. A country lists its states, a state its districts, and a district in India its taluks.</p>
-    <p>Layers can hide the roads or show them boldly with highway numbers. Map views add railways and stations worldwide, airports worldwide, rivers with their waterfalls and dams, mountains with trails and camps, temples and forts, and land coloured by its height with contour lines. The <b>3D</b> button tilts the map, raises the hills and stands the buildings up in the colour of their height: tap one to see how tall it is. Tap a station or airport for its details. Outside India, the sheet shows the nearest postal code.</p>
+    <p>Layers can hide the roads or show them boldly with highway numbers. Map views add railways and stations worldwide, airports worldwide, rivers with their waterfalls and dams, mountains with trails and camps, temples and forts, and land coloured by its height with contour lines. The <b>3D</b> button tilts the map, raises the hills and stands the buildings up in the colour of their height: tap one to see how tall it is. Tap a station or airport for its details, and a shop, hotel or museum for its opening hours, phone and website. Outside India, the sheet shows the nearest postal code.</p>
     <p>Anywhere in the world, the sheet warns about roads and bridges under construction, fords and closed roads nearby, says when a spot is inside a national park or other protected area, and gives the spot's Plus Code, UTM and MGRS grid references (and DIGIPIN in India). Search accepts any of these, or coordinates, and copes with other spellings and old names (Tumkur, Bangalore, Belgaum). <b>Trek planner</b>: with Measure (at the top of this menu), tap out a route or open a GPX, KML or GeoJSON file, then Profile shows its climb, an elevation profile, walking time, the villages, taluks and districts it passes through, protected areas and road warnings along it, and saves it as GPX or KML. <b>Borders in the past</b> (Layers): pick a year to see the borders of the time from OpenHistoricalMap, and tap to see what a spot belonged to then. <b>Offline</b> (Layers): save the area on screen to use its borders, roads, heights and search without a connection. <b>SOS</b> finds you by GPS and shows the local emergency numbers, with a message about where you are to send by SMS or WhatsApp.</p>
     <p><b>Nearby</b> lists hotels, food, bus stops, hospitals, fuel, toilets and more around you. <b>Famous places</b> in it lists everything nearby that has a Wikipedia article. <b>Search</b> also finds towns and cities worldwide, landmarks, museums, universities, bridges, stadiums, temples, hills, waterfalls, dams, forts, beaches, seas and deserts. For a street or a house number, press “Search streets and addresses” under the results.</p>
     <p><b>Directions</b>: type a start and a destination (or choose them on the map) for the distance by road, the time and each turn, by car, cycle or on foot.</p>
@@ -3832,6 +3874,7 @@ function bindEarly() {
       if (a === 'dir-check' && dir.routes) { act.disabled = true; act.textContent = 'Checking…'; checkRoute(dir.routes[dir.pick]); }
       if (a === 'countries') countriesPanel();
       if (a === 'climate') fillClimate(sheetSeq);
+      if (a === 'more') fillMore(sheetSeq);
       if (a === 'inside-all') drawInside(true);
       if (a === 'dir-along' && dir.routes) { const r = dir.routes[dir.pick]; routeSheet(simplify(r.line, 5), `${dir.from.name} to ${dir.to.name}`); }
       if (a === 'share-dir') share(`${dir.from.name} to ${dir.to.name}`);

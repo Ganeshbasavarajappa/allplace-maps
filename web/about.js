@@ -114,6 +114,7 @@ const guide = (e, lang) => { for (const l of [lang, 'en']) { const t = e?.siteli
 const gallery = e => { const c = valueOf(best(e, 'P373')[0] || {}); return typeof c === 'string' ? `https://commons.wikimedia.org/wiki/Category:${under(c)}` : ''; };   // its photos on Wikimedia Commons
 const readable = e => Object.keys(LANGS).filter(l => e?.sitelinks?.[`${l}wiki`]);
 
+const picture = u => /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(u || '');   // small versions come from thumb. since the end of 2026
 /* ---- Wikipedia: the beginning of an article with its picture */
 const PAGE = { prop: 'extracts|pageimages|info|pageprops|description', ppprop: 'wikibase_item|disambiguation', exintro: '1', explaintext: '1', exchars: '700', piprop: 'thumbnail|name', pithumbsize: '480', pilicense: 'free', inprop: 'url', redirects: '1' };
 function shorten(t, n = 420) {   // whole sentences
@@ -126,7 +127,7 @@ function shorten(t, n = 420) {   // whole sentences
 function pageOf(p, lang) {
   if (!p || p.missing || p.pageprops?.disambiguation !== undefined) return null;
   return { lang, title: p.title, text: shorten(p.extract), about: p.description || '', url: p.fullurl || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(p.title)}`, q: p.pageprops?.wikibase_item || null,
-    pic: /^https:\/\/upload\.wikimedia\.org\//.test(p.thumbnail?.source || '') ? { src: p.thumbnail.source, w: p.thumbnail.width, h: p.thumbnail.height, page: `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(p.pageimage || '')}` } : null };
+    pic: picture(p.thumbnail?.source) ? { src: p.thumbnail.source, w: p.thumbnail.width, h: p.thumbnail.height, page: `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(p.pageimage || '')}` } : null };
 }
 async function page(lang, title) {
   const d = await wiki(`${lang}.wikipedia.org`, { action: 'query', titles: title, ...PAGE });
@@ -138,7 +139,7 @@ function km(a, b) { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos(
 async function around(ll, lang, radius = 5000, count = 30) {
   const d = await wiki(`${lang}.wikipedia.org`, { action: 'query', generator: 'geosearch', ggscoord: `${ll.lat.toFixed(4)}|${ll.lng.toFixed(4)}`, ggsradius: String(Math.min(10000, radius)), ggslimit: String(count), prop: 'description|coordinates|pageprops|pageimages', colimit: '50', pilimit: '50', piprop: 'thumbnail', pithumbsize: '120', pilicense: 'free', ppprop: 'wikibase_item' });
   if (!d) return null;
-  return (d.query?.pages || []).filter(p => p.coordinates?.[0]).map(p => ({ title: p.title, about: p.description || '', q: p.pageprops?.wikibase_item || null, lang, ll: { lat: p.coordinates[0].lat, lng: p.coordinates[0].lon }, d: km(ll, { lat: p.coordinates[0].lat, lng: p.coordinates[0].lon }), pic: /^https:\/\/upload\.wikimedia\.org\//.test(p.thumbnail?.source || '') ? p.thumbnail.source : '' })).sort((a, b) => a.d - b.d);
+  return (d.query?.pages || []).filter(p => p.coordinates?.[0]).map(p => ({ title: p.title, about: p.description || '', q: p.pageprops?.wikibase_item || null, lang, ll: { lat: p.coordinates[0].lat, lng: p.coordinates[0].lon }, d: km(ll, { lat: p.coordinates[0].lat, lng: p.coordinates[0].lon }), pic: picture(p.thumbnail?.source) ? p.thumbnail.source : '' })).sort((a, b) => a.d - b.d);
 }
 // a place whose Wikidata number is not known: the article near it whose title is its name ("Hebbal", "Hebbal, Bengaluru")
 async function seek(name, ll, lang) {
@@ -167,7 +168,7 @@ async function photos(ll) {   // [{src, w, h, page, text, by, licence, d}]; the 
     const had = new Set(), list = (d.query?.pages || []).map(p => {
       const i = p.imageinfo?.[0], m = i?.extmetadata || {}, c = p.coordinates?.[0], title = String(p.title || '').replace(/^File:|\.\w+$/g, '');
       return i && c ? { src: i.thumburl || '', w: i.thumbwidth, h: i.thumbheight, page: i.descriptionurl || '', text: clip(plainText(m.ImageDescription?.value) || title, 140), title, by: clip(plainText(m.Artist?.value), 50), licence: plainText(m.LicenseShortName?.value), mime: i.mime, d: km(ll, { lat: c.lat, lng: c.lon }), at: `${c.lat.toFixed(4)},${c.lon.toFixed(4)}` } : null;
-    }).filter(x => x && x.mime === 'image/jpeg' && x.licence && x.src.startsWith('https://upload.wikimedia.org/') && x.page.startsWith('https://commons.wikimedia.org/') && !ADULT.test(`${x.title} ${x.text}`))
+    }).filter(x => x && x.mime === 'image/jpeg' && x.licence && picture(x.src) && x.page.startsWith('https://commons.wikimedia.org/') && !ADULT.test(`${x.title} ${x.text}`))
       .sort((a, b) => a.d - b.d).filter(x => !had.has(x.at) && had.add(x.at)).slice(0, 12);
     if (list.length >= 4 || radius > 1000) return list;
   }
