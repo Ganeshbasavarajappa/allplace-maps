@@ -205,11 +205,11 @@ async def main():
             check("Wind 31 km/h from the south-west, gusts 55 km/h" in t and "aves" not in t, "a strong wind is mentioned")
             s = await spot("sea", "9.95,76.10", 9, None); await pg.wait_for_timeout(1500); s = await sheet()
             check("Waves about 1.2 m, one every 6 s · wind 31 km/h" in s and "water 28 °C · not for navigation" in s and "sea" in s.split("\n")[0].lower(), f"at sea: waves, wind and water: {s[:420]!r}")
-            tide = r"Tide\n(High|Low) (\w{3} )?(00|12|06|18):00 \([+−]1\.0 m\), (low|high) (\w{3} )?(06|18|00|12):00 \([+−]1\.0 m\)\n"
-            check(re.search(tide + "Then (high|low)", s) and s.count("Waves about") == 1, f"and the tides: {s[s.find('Tide'):][:300]!r}")
+            tide = r"Tide\n((High water (\w{3} )?(00|12):00, \+1\.0 m|Low water (\w{3} )?(06|18):00, −1\.0 m)\n){4}"
+            check(re.search(tide + "Heights from the middle", s) and s.count("Waves about") == 1, f"and the tides: {s[s.find('Tide'):][:300]!r}")
             await spot("shallow", "8.0,75.5", 9, None); await pg.wait_for_timeout(1500); s = await sheet(); check("Tide\nHardly any\n" in s, f"a sea with hardly any tide: {s[s.find('Tide'):][:200]!r}")
             await spot("beach", "12.87,74.825", 12, None); await pg.wait_for_function("document.querySelector('#nowRow')?.innerText.includes('Tide')", timeout=15000); s = await sheet()
-            check(re.search(tide + r"Waves about 1\.2 m, water 28 °C · then (high|low)", s) and "Mangaluru" in s, f"tides on land beside the sea: {s[s.find('Tide'):][:300]!r}")
+            check(re.search(tide + r"Waves about 1\.2 m, water 28 °C · Heights", s) and "Mangaluru" in s, f"tides on land beside the sea: {s[s.find('Tide'):][:300]!r}")
             # ---- near this spot: places with an article
             await pg.evaluate("localStorage.setItem('bm.lang', '\"en\"')"); await spot("near", "35.05,135.75")
             await pg.click("[data-act=near]"); n = await sheet("#panel"); check("around Kyoto" in n, f"Nearby around the tapped spot: {n[:120]!r}")
@@ -256,6 +256,8 @@ async def main():
             for q in ("WC1E 6BT", "wc1e", "wc1"):
                 r = await find(q); check(len(r) == 1 and r[0].startswith("WC1Postcode area") and "London West Central" in r[0], f"a postcode in the search: {q} → {r[:2]}")
             r = await find("1012 ab"); check(len(r) == 1 and "Netherlands" in r[0], f"a Dutch postcode: {r[:2]}")
+            for q, want in (("28013", "28013Postcode area Spain"), ("9490", "9490Postcode area Vaduz, Liechtenstein"), ("00120", "00120Postcode area Città del Vaticano, Vatican City"), ("84220", "84220Postcode area Gordes, France")):
+                r = await find(q); check(r and r[0] == want, f"a postcode of a country that has areas now: {r[:2]}")
             r = await find("京都1区"); check("Kyoto 1st district" in r[0], f"a constituency by its own name: {r[:1]}")
             # ---- an area opened from the search has its article too
             await find("kyoto, japan"); await pg.click("#results li:has(.tag:text('City')):has-text('Japan')"); await pg.wait_for_selector("#aboutBox .wiki", timeout=20000); await pg.wait_for_timeout(800); t = await sheet(); await pg.screenshot(path=OUT / "world_town.png")
@@ -281,6 +283,11 @@ async def main():
             t = await spot("koeln", "50.935,6.97", 12); check("Deutz" in t.split("\n")[0] and "Cologne Köln" in t and "Rural district\nRheinkreis" in t, f"a municipality, the city and the county around it, a row each: {t[:260]!r}")
             check(await pg.locator('#sheet a[href="https://e-justice.europa.eu/topics/registers-business-insolvency-land/land-registers-eu-countries/de_en"]').count() == 1, "a link to the land register in the EU")
             check("Köln I" in t and "50679" in t and "Postcode area (PLZ)" in t and "Köln ist mit" in t, "constituency, postcode area, and the German article when there is no English one")
+            for tag, at, want in (("gordes", "43.9119,5.2", "Postcode area (code postal)\n84220\nGordes · About 9,120 people\n"), ("milano", "45.47,9.19", "Postcode area (CAP)\n20121\nMilano - Brera · About 13,250 people\n"), ("madrid", "40.42,-3.705", "Postcode area (código postal)\n28013\nArea as of 2015\n"),
+                                  ("zocalo", "19.43,-99.133", "Postcode area (código postal)\n06060\n"), ("zurich", "47.37,8.555", "Postcode area (PLZ, NPA)\n8001\nZürich\n"), ("oslo", "59.91,10.745", "Postcode area (postnummer)\n0150\nOslo\n"), ("helsinki", "60.17,24.92", "Postcode area (postinumero)\n00100\nHelsinki keskusta"),
+                                  ("stockholm", "59.33,18.07", "Also a constituency for the Riksdag (Stockholm, Skåne and Västra Götaland are split)"), ("amsterdam", "52.3731,4.8926", "All of it is one constituency for the House of Representatives")):
+                t = await spot(tag, at, 12, None); check(want in t, f"{tag}: {want!r}: {t[:700]!r}" if want not in t else f"{tag}: {want!r}")
+            t = await spot("longyear", "78.22,15.63", 9, None); check("Storting" not in t and "Norway" in t, f"nobody votes for the Storting in Svalbard: {t[:160]!r}")
             await pg.goto(url("pc", "map=6/51/0")); await pg.wait_for_timeout(2500); await find("holborn and"); await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#aboutBox .wiki", timeout=20000); t = await sheet()
             check("Parliament constituency in United Kingdom" in t and "is a parliamentary constituency" in t, f"a constituency from the search, its article found by name: {t[:260]!r}")
             for q, want in (("62701", ("Springfield", "County\nSangamon", "State\nIllinois", "Country\nUnited States")), ("560001", ("Taluk / Tehsil\n", "District\nBengaluru", "Country\nIndia"))):   # a code alone says nothing

@@ -31,7 +31,7 @@ SRC = OUT / "src"
 
 # the files of each layer, in the order the app tries them ("" = India's own file, from build.py)
 FILES = {"town": ["europe-w", "europe-e", "america-n", "america-s", "asia-e", "asia-w", "africa"], "pc": ["", "world"], "ac": ["", "us", "au"],
-         "ward": ["", "uk", "za"], "zip": ["us", "uk", "ca", "de", "nl", "au"], "police": ["", "uk"], "school": ["us"]}
+         "ward": ["", "uk", "za"], "zip": ["us", "uk", "ca", "de", "nl", "au", "fr", "it", "es", "mx", "ch", "no", "fi"], "police": ["", "uk"], "school": ["us"]}
 MINE = {f"{lid}--{p}" for lid, parts in FILES.items() for p in parts if p}
 TOWN_MB = 108   # all town files together; the detail is lowered until they fit (the whole site must stay under 1 GB)
 ONS = "https://services1.arcgis.com/ESMARspQHYMw9BZ9/arcgis/rest/services"
@@ -39,6 +39,12 @@ CENSUS = "https://www2.census.gov/geo/tiger"
 UK_WARDS = f"{ONS}/WD_DEC_2026_UK_BGC/FeatureServer/0"
 PROVINCES = {"10": "Newfoundland and Labrador", "11": "Prince Edward Island", "12": "Nova Scotia", "13": "New Brunswick", "24": "Quebec", "35": "Ontario",
              "46": "Manitoba", "47": "Saskatchewan", "48": "Alberta", "59": "British Columbia", "60": "Yukon", "61": "Northwest Territories", "62": "Nunavut"}
+
+
+ES_PROVINCES = ("ALAVA ALBACETE ALICANTE ALMERIA ASTURIAS AVILA A_CORUNA BADAJOZ BALEARES BARCELONA BURGOS CACERES CADIZ CANTABRIA CASTELLON CEUTA CIUDAD_REAL CORDOBA CUENCA GIRONA GRANADA GUADALAJARA "
+                "GUIPUZCOA HUELVA HUESCA JAEN LAS_PALMAS LA_RIOJA LEON LLEIDA LUGO MADRID MALAGA MELILLA MURCIA NAVARRA OURENSE PALENCIA PONTEVEDRA SALAMANCA SEGOVIA SEVILLA SORIA TARRAGONA TENERIFE "
+                "TERUEL TOLEDO VALENCIA VALLADOLID VIZCAYA ZAMORA ZARAGOZA").split()   # the names of the files
+MX_STATES = "Ags Bc Bcs Camp Coah Col Chis Chih Cdmx Dgo Gto Gro Hgo Jal Mex Mich Mor Nay NL Oax Pue Qro Qroo SLP Sin Son Tab Tmps Tlax Ver Yuc Zac".split()
 
 
 # ---------------------------------------------------------------- reading
@@ -53,11 +59,19 @@ def pick(df, *patterns, need=True):
     return None
 
 
-def read_zip(path: Path):
-    """The shapefile (or GeoJSON) in a .zip, also when it is in a folder."""
+def read_zip(path: Path, like="", **more):
+    """The shapefile (or GeoJSON) in a .zip, also when it is in a folder; `like`: a part of its name, when there are several."""
     import geopandas as gpd
-    inner = next(n for end in (".shp", ".geojson", ".json", ".gpkg") for n in sorted(zipfile.ZipFile(path).namelist()) if n.lower().endswith(end) and "__MACOSX" not in n)
-    return gpd.read_file(f"/vsizip/{path}/{inner}", engine="pyogrio")
+    there = sorted(n for n in zipfile.ZipFile(path).namelist() if "__MACOSX" not in n)
+    inner = next((n for end in (".shp", ".geojson", ".json", ".gpkg") for n in there if n.lower().endswith(end) and re.search(like, n, re.I)), None)
+    if not inner:
+        raise KeyError(f"no file like {like!r} in {path.name}: {there[:40]}")
+    if inner.lower().endswith(".gpkg"):   # a database: read from the disk, it would take ages out of the .zip
+        flat = path.with_suffix(".gpkg")
+        with zipfile.ZipFile(path) as z, z.open(inner) as a, open(flat, "wb") as b:
+            shutil.copyfileobj(a, b)
+        return gpd.read_file(flat, engine="pyogrio", **more)
+    return gpd.read_file(f"/vsizip/{path}/{inner}", engine="pyogrio", **more)
 
 
 def arcgis(name: str, url: str, page: int = 100, detail: float = 0.0001):
@@ -476,6 +490,122 @@ def germany_plz():
     return table(g, name=g["code"], key=g["code"], id=g["code"].astype(int))
 
 
+def postcodes(g, code: str, label=None, pop=None, digits=5, **more):
+    """One area for each postal code (`code`: its column), with the place that the post office names for it and how many people live there."""
+    import shapely
+    import build
+    g = g if g.crs is None or g.crs.to_epsg() == 4326 else g.to_crs(4326)
+    num = g[code].astype(str).str.extract(r"^\s*(\d{3,5})(?:\.0)?\s*$")[0].str.zfill(digits)   # some files have lost the zeros in front
+    g = build.clean(g.assign(num=num, label=g[label].fillna("").astype(str) if label else "", pop=g[pop].astype(float).fillna(0) if pop else 0.0)[lambda x: x["num"].notna() & (x["num"] != "0" * digits)])
+    size = shapely.area(g.geometry.values)
+    names = g.assign(size=size).sort_values("size", ascending=False).drop_duplicates("num").set_index("num")["label"]   # of the largest part
+    people = g.groupby("num")["pop"].sum().round().astype(int)
+    g = g[["num", "geometry"]].dissolve(by="num", as_index=False) if g["num"].duplicated().any() else g[["num", "geometry"]].reset_index(drop=True)
+    cols = {"name": g["num"], "key": g["num"], "id": g["num"].astype(int), "city": [build.tidy(names[n]) for n in g["num"]], **{k: [v(n) for n in g["num"]] if callable(v) else v for k, v in more.items()}}
+    return table(g, **cols, **({"pop": [int(people[n]) for n in g["num"]]} if pop else {}))
+
+
+def open_data_fr(resource: str) -> str:
+    return f"https://www.data.gouv.fr/api/1/datasets/r/{resource}"   # the newest file of a resource
+
+
+def france_postcodes():
+    """Drawn by TempoGéo from the census areas and the addresses in them."""
+    import build
+    g = read_zip(build.fetch("fr_cp.zip", open_data_fr("1bbebd7b-b24f-4301-b5b8-81ac1027d3d1")), r"code_?postal")
+    return postcodes(g, pick(g, r"^code_postal$", r"^code_?postal"), pick(g, r"^lib"), pick(g, r"^population$"))
+
+
+def italy_postcodes():
+    """With the Vatican and San Marino, whose codes are Italian ones."""
+    import build
+    g = read_zip(build.fetch("it_cap.zip", open_data_fr("5b9a4d1a-9ee2-48c5-a32e-1987e2feb547")), r"\.gpkg$", layer="cap_italy")
+    code = pick(g, r"^postcode$", r"^cap$")
+    abroad = {str(c).zfill(5): {"VA": "Vatican City", "SM": "San Marino"}.get(x) for c, x in zip(g[code], g[pick(g, r"^country")])}
+    return postcodes(g, code, pick(g, r"^postcode_label", r"^main_municipality$"), pick(g, r"^population$"), country=lambda n: abroad.get(n) or "Italy")
+
+
+def spain_postcodes():
+    """The areas of 2015, from CartoCiudad: a file for each province."""
+    import geopandas as gpd
+    import pandas as pd
+    import build
+    parts = [gpd.read_file(build.fetch(f"es_cp_{n}.geojson", f"https://raw.githubusercontent.com/inigoflores/ds-codigos-postales/master/data/{n}.geojson"), engine="pyogrio")[["COD_POSTAL", "geometry"]] for n in ES_PROVINCES]
+    return postcodes(gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), crs=4326), "COD_POSTAL", note="Area as of 2015")
+
+
+def mexico_postcodes():
+    """By Correos de México: a file for each state."""
+    import geopandas as gpd
+    import pandas as pd
+    import build
+    parts = []
+    for i, n in enumerate(MX_STATES, 1):
+        d = gpd.read_file(build.fetch(f"mx_cp_{i:02d}.geojson", f"https://raw.githubusercontent.com/open-mexico/mexico-geojson/main/{i:02d}-{n}.geojson"), engine="pyogrio")
+        parts.append(d.assign(d_codigo=d["d_codigo"].astype(str))[["d_codigo", "geometry"]])
+    return postcodes(gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), crs=4326), "d_codigo")
+
+
+def switzerland_postcodes():
+    """With Liechtenstein. The register has the areas of the codes and those of the named places, in two shapefiles."""
+    import geopandas as gpd
+    import build
+    f = build.fetch("ch_plz.zip", "https://data.geo.admin.ch/ch.swisstopo-vd.ortschaftenverzeichnis_plz/ortschaftenverzeichnis_plz/ortschaftenverzeichnis_plz_2056.shp.zip")
+    code, place = r"^(zip_?4?|plz_?4?|postleitzahl)$", r"^(name|langtext|ortschaft\w*|locality\w*|ortname)$"
+    zips, names, seen = None, None, {}
+    for n in sorted(x for x in zipfile.ZipFile(f).namelist() if x.lower().endswith(".shp")):
+        g = gpd.read_file(f"/vsizip/{f}/{n}", engine="pyogrio")
+        seen[n] = list(g.columns)
+        if not g.geometry.geom_type.str.endswith("Polygon").any():
+            continue
+        if zips is None and pick(g, code, need=False):
+            zips = g
+        elif names is None and pick(g, place, need=False):
+            names = g
+    if zips is None:
+        raise KeyError(f"no areas with a postal code in {seen}")
+    label = pick(zips, place, need=False)
+    if not label and names is not None:   # the place in which the middle of the area lies
+        at = gpd.sjoin(gpd.GeoDataFrame(geometry=zips.geometry.representative_point(), crs=zips.crs), names[[pick(names, place), "geometry"]].set_axis(["label", "geometry"], axis=1).set_geometry("geometry"), predicate="within")
+        zips["label"] = at[~at.index.duplicated()]["label"]
+        label = "label"
+    return postcodes(zips, pick(zips, code), label, digits=4, country=lambda n: "Liechtenstein" if "9485" <= n <= "9498" else "Switzerland")
+
+
+def norway_postcodes():
+    import geopandas as gpd
+    import build
+    f = build.fetch("no_post.zip", "https://nedlasting.geonorge.no/geonorge/Basisdata/Postnummeromrader/GeoJSON/Basisdata_0000_Norge_4258_Postnummeromrader_GeoJSON.zip")
+    with zipfile.ZipFile(f) as z:
+        inner = [n for n in z.namelist() if n.lower().endswith("json")]
+        if not inner:
+            raise KeyError(f"no JSON in {z.namelist()}")
+        d = json.loads(z.read(inner[0]))
+    sets = [d] if "features" in d else [v for v in d.values() if isinstance(v, dict) and "features" in v]   # the areas and their borders, two collections in one file
+    feats = [x for s in sets for x in s["features"] if x.get("geometry") and x["geometry"]["type"].endswith("Polygon") and any(k.lower() == "postnummer" for k in x["properties"])]
+    if not feats:
+        raise KeyError(f"no areas with a postal code in {[list(s['features'][0]['properties']) for s in sets if s['features']] or list(d)}")
+    g = gpd.GeoDataFrame.from_features([{**x, "properties": {k.lower(): v for k, v in x["properties"].items()}} for x in feats], crs=4326)
+    if abs(g.total_bounds).max() > 180:   # metres after all
+        g = g.set_crs(25833, allow_override=True)
+    return postcodes(g, "postnummer", pick(g, r"^poststed", need=False), digits=4)
+
+
+def finland_postcodes():
+    import geopandas as gpd
+    import build
+    for year in range(datetime.now().year, 2024, -1):   # the areas of a year come out at its beginning
+        try:
+            g = gpd.read_file(build.fetch(f"fi_post_{year}.geojson", "https://geo.stat.fi/geoserver/postialue/wfs?service=WFS&version=1.0.0&request=GetFeature&outputFormat=json&srsName=EPSG:4326"
+                                          f"&typeName=postialue:pno_{year}"), engine="pyogrio")
+            break
+        except Exception as e:
+            last = e
+    else:
+        raise last
+    return postcodes(g, pick(g, r"^posti_?alue", r"^postinumero"), pick(g, r"^nimi"))
+
+
 # layer, file, country on the map, what one is called there, loader, areas expected, simplification in degrees, credit
 AREAS = [
     ("pc", "world", "United States", "Congressional district", us_congress, 441, 0, "US Census Bureau (public domain)"),
@@ -503,7 +633,17 @@ AREAS = [
     ("zip", "nl", "Netherlands", "Postcode area", netherlands_pc4, 4071, 0.0003, "Centraal Bureau voor de Statistiek (CC BY 4.0), via PDOK"),
     ("zip", "au", "Australia", "Postcode area", australia_postcodes, 2640, 0.0008, "Australian Bureau of Statistics (CC BY 4.0)"),
     ("zip", "de", "Germany", "Postcode area (PLZ)", germany_plz, 8170, 0.0003, "OpenStreetMap contributors (ODbL), via yetzt/postleitzahlen"),
+    ("zip", "fr", "France", "Postcode area (code postal)", france_postcodes, 6272, 0.0004, "TempoGéo, OpenStreetMap contributors (ODbL), INSEE, La Poste, via data.gouv.fr"),
+    ("zip", "it", "Italy", "Postcode area (CAP)", italy_postcodes, 4746, 0.0004, "TempoGéo, OpenStreetMap contributors (ODbL), Istat, Agenzia delle Entrate (CC BY 4.0), via data.gouv.fr"),
+    ("zip", "es", "Spain", "Postcode area (código postal)", spain_postcodes, 10874, 0.0004, "CartoCiudad 2015, CC BY 4.0 scne.es, via inigoflores/ds-codigos-postales"),
+    ("zip", "mx", "Mexico", "Postcode area (código postal)", mexico_postcodes, 36181, 0.0005, "Correos de México (SEPOMEX), via open-mexico/mexico-geojson (MIT)"),
+    ("zip", "ch", "Switzerland", "Postcode area (PLZ, NPA)", switzerland_postcodes, (3000, 4300), 0.0003, "swisstopo"),
+    ("zip", "no", "Norway", "Postcode area (postnummer)", norway_postcodes, (2600, 5200), 0.0006, "Kartverket (CC BY 4.0)"),
+    ("zip", "fi", "Finland", "Postcode area (postinumero)", finland_postcodes, 3026, 0.0006, "Statistics Finland (CC BY 4.0)"),
 ]
+
+
+assert all(a[1] in FILES[a[0]] for a in AREAS), "a file that the map would not know"
 
 
 def load_areas(only):
@@ -528,7 +668,7 @@ def load_areas(only):
             low, high = expect if isinstance(expect, tuple) else (0.94 * expect, 1.06 * expect + 2)
             if not low <= len(g) <= high and not os.environ.get("WORLD_SAMPLE"):   # the sample (tests/make_world_sample.py) has a few of each
                 raise RuntimeError(f"{len(g)} areas, expected {low:.0f} to {high:.0f}")
-            g["kind"], g["country"] = kind, country
+            g["kind"], g["country"] = kind, g["country"] if "country" in g else country   # Liechtenstein has Swiss postcodes, the Vatican Italian ones
             g.to_parquet(SRC / "new.parquet")
             (SRC / "new.parquet").replace(keep)
             print(f"{name}: {len(g)} areas, {time.time() - t0:.0f} s, e.g. {g['name'].head(3).tolist()}", flush=True)

@@ -5,12 +5,16 @@ usage: python tests/make_world_sample.py build/raw
        WORLD_SAMPLE=1 OVERTURE_RELEASE=2026-12-16.0 python pipeline/world.py build && python pipeline/world.py merge
 Towns: Kyoto and Uji (Japan), Köln with Deutz inside it, Berlin, Springfield (in two states), Kathmandu, and one that claims ground inside India."""
 import json, shutil, sys, tempfile, zipfile
+from datetime import datetime
 from pathlib import Path
 import brotli
 import geopandas as gpd
 import pandas as pd
 import shapely
 import shapely.affinity
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
+import world
 
 raw = Path(sys.argv[1]); raw.mkdir(parents=True, exist_ok=True)
 REL = "2026-12-16.0"
@@ -117,6 +121,32 @@ arcgis("za_ward", [({"Province": "Western Cape", "MUNICNAME": "City of Cape Town
 put("nl_pc4_0.geojson", features([({"postcode": 1012}, box(4.885, 52.367, 4.905, 52.380))]))
 put("nl_pc4_1.geojson", features([]))
 arcgis("au_CED_ASGS2021", [({"ced_code_2021": "101", "ced_name_2021": "Sydney", "state_name_2021": "New South Wales"}, box(151.17, -33.93, 151.24, -33.85)), ({"ced_code_2021": "197", "ced_name_2021": "Migratory - Offshore - Shipping (NSW)", "state_name_2021": "New South Wales"}, box(151.3, -33.9, 151.31, -33.89))], "objectid", 10)
+# postcode areas of seven more countries: two collections in one .zip, a database in a .zip, files by province or state (one with numbers that lost their zeros), shapefiles, collections inside an object
+with zipfile.ZipFile(raw / "fr_cp.zip", "w") as z:
+    z.writestr("geojson/code_postal_fr.geojson", json.dumps(features([({"code_postal": "84220", "lib_acheminement": "GORDES", "population": 9120.4}, box(5.15, 43.87, 5.25, 43.95)), ({"code_postal": "1000", "lib_acheminement": "BOURG EN BRESSE", "population": 41000}, box(5.2, 46.18, 5.28, 46.23))])))
+    z.writestr("geojson/departement_fr.geojson", json.dumps(features([({"dep": "84"}, box(4.6, 43.6, 5.8, 44.5))])))
+with tempfile.TemporaryDirectory() as t:
+    it = [({"postcode": "20121", "country": "IT", "postcode_label": "Milano - Brera", "population": 13250.2}, box(9.18, 45.46, 9.20, 45.48)), ({"postcode": "00120", "country": "VA", "postcode_label": "Città del Vaticano", "population": 764}, box(12.4457, 41.9002, 12.4584, 41.9075)),
+          ({"postcode": "47890", "country": "SM", "postcode_label": "San Marino", "population": 4100}, box(12.43, 43.92, 12.46, 43.95))]
+    gpd.GeoDataFrame([p for p, _ in it], geometry=[g for _, g in it], crs=4326).to_file(f"{t}/cap.gpkg", layer="cap_italy")
+    with zipfile.ZipFile(raw / "it_cap.zip", "w") as z:
+        z.write(f"{t}/cap.gpkg", "cap-postalcode-italy-2026/cap-postalcode-italy-2026.gpkg")
+(raw / "it_cap.gpkg").unlink(missing_ok=True)
+for i, n in enumerate(world.ES_PROVINCES, 1):
+    put(f"es_cp_{n}.geojson", features([({"ID_CP": 1.0, "COD_POSTAL": "28013" if n == "MADRID" else f"{i:02d}901", "CODIGO_INE": 28079}, box(-3.715, 40.413, -3.700, 40.425) if n == "MADRID" else box(-9 + i / 9, 38, -8.95 + i / 9, 38.05))]))
+for i, n in enumerate(world.MX_STATES, 1):
+    put(f"mx_cp_{i:02d}.geojson", features([({"d_codigo": "06060" if n == "Cdmx" else 1000 * i + 20}, box(-99.14, 19.425, -99.125, 19.44) if n == "Cdmx" else box(-108 + i / 9, 22, -107.95 + i / 9, 22.05))]))
+with tempfile.TemporaryDirectory() as t:
+    for stem, rows in (("AMTOVZ_LOCALITY", [({"NAME": "Zürich", "STATUS": "real"}, box(8.50, 47.33, 8.60, 47.42)), ({"NAME": "Vaduz", "STATUS": "real"}, box(9.50, 47.12, 9.54, 47.16))]),
+                       ("AMTOVZ_ZIP", [({"ZIP4": 8001, "ZIPZ": 0}, box(8.53, 47.365, 8.55, 47.38)), ({"ZIP4": 8001, "ZIPZ": 1}, box(8.55, 47.365, 8.56, 47.38)), ({"ZIP4": 9490, "ZIPZ": 0}, box(9.50, 47.12, 9.54, 47.16))])):
+        gpd.GeoDataFrame([p for p, _ in rows], geometry=[g for _, g in rows], crs=4326).to_crs(2056).to_file(f"{t}/{stem}.shp")
+    with zipfile.ZipFile(raw / "ch_plz.zip", "w") as z:
+        for f in Path(t).iterdir():
+            z.write(f, "AMTOVZ_SHP_LV95/" + f.name)
+with zipfile.ZipFile(raw / "no_post.zip", "w") as z:
+    z.writestr("Basisdata_0000_Norge_4258_Postnummeromrader_GeoJSON.geojson", json.dumps({"Postnummerområde": features([({"Postnummer": "0150", "Poststed": "OSLO", "kommunenummer": "0301"}, box(10.73, 59.905, 10.76, 59.92))]),
+                                                                                       "PostnummerområdeGrense": features([({"objtype": "PostnummerområdeGrense"}, shapely.geometry.LineString([(10.73, 59.9), (10.76, 59.92)]))])}))
+put(f"fi_post_{datetime.now().year}.geojson", features([({"posti_alue": "00100", "nimi": "Helsinki keskusta - Etu-Töölö", "kunta": "091"}, box(24.90, 60.165, 24.945, 60.18))]))
 ring = lambda x0, y0, x1, y1: [{"lat": y, "lon": x} for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0))]
 put("osm_political.json", {"elements": [
     {"type": "relation", "id": 1, "tags": {"name": "Tanjong Pagar GRC", "political_division": "SG:GRC"}, "members": [{"type": "way", "role": "outer", "geometry": ring(103.80, 1.26, 103.86, 1.31)[:3]},

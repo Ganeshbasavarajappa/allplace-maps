@@ -1538,8 +1538,20 @@ function chainText(id, p) {
 /* Where a state or a province is itself a constituency of the lower house of parliament: the chamber, and the layer that has it */
 const SEATS = { AR: 'Chamber of Deputies', BE: ['Chamber of Representatives', 'district'], BR: 'Chamber of Deputies', CH: 'National Council', CO: 'Chamber of Representatives', CR: 'Legislative Assembly', CY: 'House of Representatives', CZ: 'Chamber of Deputies',
   ES: ['Congress of Deputies', 'district'], HN: 'National Congress', KH: 'National Assembly', MZ: 'Assembly of the Republic', PE: 'Congress', PT: 'Assembly of the Republic', PY: 'Chamber of Deputies', RO: 'parliament', SV: 'Legislative Assembly',
-  TR: ['Grand National Assembly', 'state', 'the largest are split'], UY: 'Chamber of Representatives' };
-function seatsNote(id) {   // a region that is its only province has no row for the province
+  TR: ['Grand National Assembly', 'state', 'the largest are split'], UY: 'Chamber of Representatives',
+  AL: 'Parliament', AT: ['National Council', 'state', 'divided into regional ones'], BG: ['National Assembly', 'state', 'Sofia and Plovdiv are split'], DO: ['Chamber of Deputies', 'state', 'the largest are split'],
+  EC: ['National Assembly', 'state', 'the largest are split'], GT: ['Congress', 'state', 'the capital city is one of its own'], IQ: 'Council of Representatives', LK: ['Parliament', 'district'], NO: 'Storting',
+  SE: ['Riksdag', 'state', 'Stockholm, Skåne and Västra Götaland are split'] };
+// where the constituencies are older than the counties, or several districts vote together
+const SEATS_BUT = { NO: { innlandet: 'Two constituencies for the Storting: Hedmark and Oppland', agder: 'Two constituencies for the Storting: Aust-Agder and Vest-Agder', vestland: 'Two constituencies for the Storting: Hordaland and Sogn og Fjordane',
+  trondelag: 'Two constituencies for the Storting: Nord-Trøndelag and Sør-Trøndelag', svalbard: '', janmayen: '', bouvet: '' }, LK: { kilinochchi: 'Votes for the Parliament with Jaffna', mannar: 'Votes for the Parliament with the constituency Vanni', mullaitivu: 'Votes for the Parliament with the constituency Vanni',
+  vavuniya: 'Votes for the Parliament with the constituency Vanni' } };
+// where everybody votes for the same lists
+const ONE_SEAT = { AM: 'National Assembly', GE: 'Parliament', IL: 'Knesset', MC: 'National Council', MD: 'Parliament', ME: 'Parliament', NA: 'National Assembly', NL: 'House of Representatives', RS: 'National Assembly', SK: 'National Council', SM: 'Grand and General Council',
+  TL: 'National Parliament' };
+function seatsNote(id, name) {   // a region that is its only province has no row for the province
+  const own = Object.entries(SEATS_BUT[here?.hits.country?.props.iso2] || {}).find(([k]) => norm(name).replace(/ø/g, 'o').startsWith(k));
+  if (own) return id === (here.hits.country.props.iso2 === 'LK' ? 'district' : 'state') ? own[1] : '';
   const s = [SEATS[here?.hits.country?.props.iso2]].flat(), level = s[1] || 'state';
   return s[0] && (id === level || (id === 'state' && level === 'district' && here.hits.district?.props.d)) ? `Also a constituency for the ${s[0]}${s[2] ? ` (${s[2]})` : ''}` : '';
 }
@@ -1561,7 +1573,8 @@ function rowHTML(id, h) {
   if (id === 'state' && /^[A-Z]{2}-[A-Z0-9]{1,3}$/.test(p.code)) extra.push(`ISO code ${p.code}`);
   if (id === 'district' && p.y) extra.push(`As drawn for ${p.y}: some borders have changed since`);
   if (id === 'country' && p.within) extra.push(`${{ 'Associated state': 'In free association with', 'Leased area': 'In' }[p.t] || 'Of'} ${p.within}`);
-  if (id === 'town' && p.pop) extra.push(`About ${Number(p.pop).toLocaleString(NUM)} people`);
+  if (id === 'zip' && p.city) extra.push(p.city);
+  if (['town', 'zip'].includes(id) && p.pop) extra.push(`About ${Number(p.pop).toLocaleString(NUM)} people`);
   if (['ac', 'school'].includes(id) && h.more?.length) extra.push(h.more.join(', '));
   if (id === 'pc' && p.seats) extra.push(`${p.seats} seats`);
   if (id === 'postal') {
@@ -1572,8 +1585,8 @@ function rowHTML(id, h) {
   if (id === 'ward' && p.city) extra.push(p.city);
   if (id === 'hood') extra.push([p.alt, [...new Set([...(h.more || []), p.city])].filter(x => x && x !== p.name && !(here && borough(here, x))).join(', ')].filter(Boolean).join(' · '));
   if (p.note) extra.push(p.note);
-  if (id === 'country') extra.push('Tap for its capital, currency, languages and more');
-  if (id === 'state' || id === 'district') extra.push(seatsNote(id));
+  if (id === 'country') extra.push('Tap for its capital, currency, languages and more', ONE_SEAT[p.iso2] && norm(here?.hits.state?.props.country || p.name) === norm(p.name) ? `All of it is one constituency for the ${ONE_SEAT[p.iso2]}` : '');
+  if (id === 'state' || id === 'district') extra.push(seatsNote(id, p.name));
   return `<div class="row"><span class="k"><i style="background:${L.color}"></i>${esc(rowName(id, p))}</span>
     <span class="v" data-show="${h.key}:${h.id}" role="button" tabindex="0">${esc(p.name)}${p.local ? ` <span class="loc">${esc(p.local)}</span>` : ''}${extra.some(Boolean) ? `<small>${esc(extra.filter(Boolean).join(' · '))}</small>` : ''}</span>
     ${canSave(h.key) ? `<button class="dl" data-dl="${h.key}:${h.id}:kml" aria-label="Download the border of ${esc(p.name)} as KML">KML</button>` : ''}</div>`;
@@ -3278,10 +3291,10 @@ function nowHTML() {
 }
 function tideHTML({ tide: t, wave: w }, land, us) {
   if (!t || (!t.next.length && t.range >= 0.3)) return '';
-  const len = m => `${m < 0 ? '−' : '+'}${Math.abs(us ? m * 3.2808 : m).toFixed(1)} ${us ? 'ft' : 'm'}`, turn = x => `${x.high ? 'high' : 'low'} ${x.day ? `${x.day} ` : ''}${x.time} (${len(x.m)})`, list = l => l.map(turn).join(', ');
-  const waves = land && w ? `Waves about ${w.h.toFixed(1)} m${w.water != null ? `, water ${Math.round(w.water)} °C` : ''} · ` : '';
-  return plainRow('#0369a1', 'Tide', ...(t.range < 0.3 ? ['Hardly any', `${waves}The sea rises and falls by less than ${us ? 'a foot' : '30 cm'} here`] : [list(t.next.slice(0, 2)).replace(/^./, c => c.toUpperCase()),
-    `${waves}${t.next.length > 2 ? `then ${list(t.next.slice(2))} · ` : ''}above or below the middle level of the sea. From a model of the oceans: in harbours and river mouths the times can differ by an hour. Not for navigation`.replace(/^./, c => c.toUpperCase())]));
+  const len = m => `${m < 0 ? '−' : '+'}${Math.abs(us ? m * 3.2808 : m).toFixed(1)} ${us ? 'ft' : 'm'}`, waves = land && w ? `Waves about ${w.h.toFixed(1)} m${w.water != null ? `, water ${Math.round(w.water)} °C` : ''} · ` : '';
+  if (t.range < 0.3) return plainRow('#0369a1', 'Tide', 'Hardly any', `${waves}The sea rises and falls by less than ${us ? 'a foot' : '30 cm'} here`);
+  return htmlRow('#0369a1', 'Tide', t.next.map(x => `${x.high ? 'High' : 'Low'} water ${x.day ? `${x.day} ` : ''}${x.time}, ${len(x.m)}`).join('<br>'),
+    `${waves}Heights from the middle level of the sea. From a model of the oceans: in harbours and river mouths the times can differ by an hour. Not for navigation`);
 }
 function weekHTML(w, us) {   // the next six days; degrees as people there count them
   const deg = c => (us ? Math.round(c * 1.8 + 32) : c), name = (d, style) => new Date(`${d}T12:00Z`).toLocaleDateString('en-GB', { weekday: style, timeZone: 'UTC' });
