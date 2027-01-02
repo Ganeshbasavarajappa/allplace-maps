@@ -9,6 +9,7 @@ The app is already public at https://ganeshbasavarajappa.github.io/allplace-maps
 | Site size | GitHub Pages: 1 GB | Nearly full; `pipeline/pack.py` stops a deploy that is over it. New layers need other storage |
 | Purpose | GitHub Pages is not meant for running a business | Move before adding ads, payments or a paid plan |
 | Single points of failure | unpkg (map library), OpenFreeMap (streets), Mapterhorn (heights) are free public services | If unpkg is down, the map can't start for a first-time visitor |
+| Services asked by each visitor's browser | Open-Meteo (weather: non-commercial, 10,000 requests a day for one network), Photon and Nominatim (addresses, opening hours: one request a second, no heavy use), FOSSGIS (routes: one a second), Wikimedia, NASA, USGS | The app keeps to their rules for one visitor. With thousands of visitors a day: servers of our own for addresses and routes, a paid plan for the weather |
 
 ## Stage 1: private beta (weeks 1-2), no cost
 - [ ] Owner tests on a real Android phone and an iPhone: map views, trek planner, saving an offline area and airplane mode, SOS (don't place the call).

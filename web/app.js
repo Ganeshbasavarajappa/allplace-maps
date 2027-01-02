@@ -1942,7 +1942,7 @@ async function askAddress(q, close) {
    Nominatim. Asked only when the button is pressed: its rules. */
 const BARE = /^(address|street|house|residential|building|yes|bus|bus_stop|gate|entrance|waste_basket|drinking_water|peak|volcano|saddle|water|city|town|village|hamlet|suburb|neighbourhood|quarter|locality|borough|isolated_dwelling|farm|administrative|postcode|region|river|canal|island|pass|glacier|lake|square|bridge|canyon|primary|secondary|tertiary|trunk|motorway|unclassified|living_street|pedestrian|footway|track|path)$/;
 const hasMore = p => !!window.TAGS && !!p?.props.name && ['osm', 'spot', 'wiki'].includes(p.layer) && ![p.props.class, p.props.subclass, p.layer === 'spot' && p.props.k].some(x => x && BARE.test(x));
-const MORE_BTN = '<button class="ask" data-act="more">Opening hours, phone and website</button>';
+const MORE_BTN = '<button class="press" data-act="more">Opening hours, phone and website</button>';
 /* The very place, never another one of its name or beside it: the same Wikidata number where both have one; otherwise the same name (in any
    language), the same kind, and the nearest within 100 m for a shop and 300 m for a sight, or the spot lies inside it. */
 const GENERIC = /^(shop|office|place|attraction|information|sport|sports_centre|pitch|lodging|railway|music|art_gallery|town_hall|hindu|muslim|christian|buddhist|sikh|jain|jewish|taoist|shinto|bahai)$/;   // the street map's own word for many kinds
@@ -3159,7 +3159,7 @@ function climateHTML(c, elev, us) {
     <b>Rain and snow in a month, ${len}</b>${draw(76, `Rain and snow in ${len}: ${m.map(x => `${MONTH(x.i)} ${wet(x.rain)}`).join(', ')}`, m.map(x => bar(x.i, 58 - up(x.rain), 58, 'r') + word(x.i, 54 - up(x.rain), wet(x.rain))).join('') + names(73))}
     <p>${words.join(' ')}</p><p class="note">Averages${c.from && c.to ? ` of ${esc(c.from)} to ${esc(c.to)}` : ''} for an area about 50 km wide${shift ? ', corrected for the height of this spot' : ''}. Source: ${out('https://power.larc.nasa.gov/', 'NASA POWER')}.</p></div>`;
 }
-const CLIMATE = '<button class="ask" data-act="climate">Climate through the year</button>';
+const CLIMATE = '<button class="press" data-act="climate">Climate through the year</button>';
 async function fillClimate(my) {
   const h = here, box = () => (my === sheetSeq && here === h ? $('#climBox') : null);
   if (!h || !box() || !lookUp()) return;
