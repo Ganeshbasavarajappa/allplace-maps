@@ -1,0 +1,80 @@
+538M	web/tiles
+355M	web/search
+140M	web/shapes
+build/spots:
+total 62292
+-rw-r--r-- 1 runner runner      720 Jan  2 13:56 info.json
+drwxr-xr-x 2 runner runner     4096 Jan  2 13:54 missions
+-rw-r--r-- 1 runner runner     4178 Jan  2 13:33 power.json
+-rw-r--r-- 1 runner runner       23 Jan  2 13:37 rel.json
+-rw-r--r-- 1 runner runner 20620617 Jan  2 13:56 rows.json.gz
+drwxr-xr-x 2 runner runner    12288 Jan  2 13:54 sights
+-rw-r--r-- 1 runner runner 43125290 Jan  2 13:56 spot.pmtiles
+drwxr-xr-x 2 runner runner     4096 Jan  2 11:37 src
+
+build/world:
+total 201912
+-rw-r--r-- 1 runner runner 11039048 Jan  2 14:18 ac--us.pmtiles
+-rw-r--r-- 1 runner runner     3460 Jan  2 14:35 info.json
+-rw-r--r-- 1 runner runner 12860460 Jan  2 14:17 pc--world.pmtiles
+-rw-r--r-- 1 runner runner   293676 Jan  2 14:18 police--uk.pmtiles
+-rw-r--r-- 1 runner runner 20499708 Jan  2 14:35 rows.json.gz
+-rw-r--r-- 1 runner runner  6395768 Jan  2 14:18 school--us.pmtiles
+drwxr-xr-x 2 runner runner     4096 Jan  2 14:17 src
+-rw-r--r-- 1 runner runner  3360031 Jan  2 14:33 town--africa.pmtiles
+-rw-r--r-- 1 runner runner  7405211 Jan  2 14:34 town--america-n.pmtiles
+-rw-r--r-- 1 runner runner  6742716 Jan  2 14:34 town--america-s.pmtiles
+-rw-r--r-- 1 runner runner 18187973 Jan  2 14:34 town--asia-e.pmtiles
+-rw-r--r-- 1 runner runner  4648767 Jan  2 14:33 town--asia-w.pmtiles
+-rw-r--r-- 1 runner runner 33479522 Jan  2 14:33 town--europe-e.pmtiles
+-rw-r--r-- 1 runner runner 15982461 Jan  2 14:35 town--europe-w.pmtiles
+-rw-r--r-- 1 runner runner  2954686 Jan  2 14:18 ward--uk.pmtiles
+-rw-r--r-- 1 runner runner  1791148 Jan  2 14:18 ward--za.pmtiles
+-rw-r--r-- 1 runner runner  7185118 Jan  2 14:18 zip--ca.pmtiles
+-rw-r--r-- 1 runner runner   988784 Jan  2 14:19 zip--ch.pmtiles
+-rw-r--r-- 1 runner runner  4385090 Jan  2 14:19 zip--de.pmtiles
+-rw-r--r-- 1 runner runner  3758693 Jan  2 14:19 zip--es.pmtiles
+-rw-r--r-- 1 runner runner  1390853 Jan  2 14:19 zip--fi.pmtiles
+-rw-r--r-- 1 runner runner  4781342 Jan  2 14:19 zip--fr.pmtiles
+-rw-r--r-- 1 runner runner  3058570 Jan  2 14:19 zip--it.pmtiles
+-rw-r--r-- 1 runner runner 10257542 Jan  2 14:19 zip--mx.pmtiles
+-rw-r--r-- 1 runner runner  1091877 Jan  2 14:18 zip--nl.pmtiles
+-rw-r--r-- 1 runner runner  1407478 Jan  2 14:19 zip--no.pmtiles
+-rw-r--r-- 1 runner runner  1259531 Jan  2 14:18 zip--uk.pmtiles
+-rw-r--r-- 1 runner runner 21495614 Jan  2 14:18 zip--us.pmtiles
+
+web/tiles:
+total 550644
+-rw-r--r-- 1 runner runner 14435456 Jan  2 06:10 ac.pmtiles
+-rw-r--r-- 1 runner runner  5953090 Jan  2 06:49 airport.pmtiles
+-rw-r--r-- 1 runner runner  7613531 Jan  2 05:50 country.pmtiles
+-rw-r--r-- 1 runner runner  7645189 Jan  2 05:56 district--in.pmtiles
+-rw-r--r-- 1 runner runner 52126365 Jan  2 05:56 district--world.pmtiles
+-rw-r--r-- 1 runner runner 65529619 Jan  2 06:14 hood.pmtiles
+-rw-r--r-- 1 runner runner  2820244 Jan  2 06:08 panchayat--bihar-jharkhand.pmtiles
+-rw-r--r-- 1 runner runner  2284143 Jan  2 06:08 panchayat--east-northeast.pmtiles
+-rw-r--r-- 1 runner runner  1718691 Jan  2 06:08 panchayat--karnataka-kerala.pmtiles
+-rw-r--r-- 1 runner runner  4050280 Jan  2 06:08 panchayat--madhya-pradesh.pmtiles
+-rw-r--r-- 1 runner runner  5282085 Jan  2 06:09 panchayat--northwest.pmtiles
+-rw-r--r-- 1 runner runner  3749605 Jan  2 06:09 panchayat--odisha-chhattisgarh.pmtiles
+-rw-r--r-- 1 runner runner  4795911 Jan  2 06:09 panchayat--south-east.pmtiles
+-rw-r--r-- 1 runner runner  8558228 Jan  2 06:09 panchayat--up.pmtiles
+-rw-r--r-- 1 runner runner  7178839 Jan  2 06:10 panchayat--west.pmtiles
+-rw-r--r-- 1 runner runner  4154453 Jan  2 06:10 pc.pmtiles
+-rw-r--r-- 1 runner runner 16353111 Jan  2 06:11 pin.pmtiles
+-rw-r--r-- 1 runner runner 13299037 Jan  2 06:11 police.pmtiles
+-rw-r--r-- 1 runner runner 29432376 Jan  2 06:47 postal.pmtiles
+-rw-r--r-- 1 runner runner 28849606 Jan  2 06:48 rail.pmtiles
+-rw-r--r-- 1 runner runner 32279460 Jan  2 06:46 sea.pmtiles
+-rw-r--r-- 1 runner runner 30439057 Jan  2 05:52 state.pmtiles
+-rw-r--r-- 1 runner runner 19996002 Jan  2 05:57 taluk.pmtiles
+-rw-r--r-- 1 runner runner 18066452 Jan  2 06:04 village--bihar-jharkhand.pmtiles
+-rw-r--r-- 1 runner runner 20805439 Jan  2 06:05 village--east-northeast.pmtiles
+-rw-r--r-- 1 runner runner 10838075 Jan  2 06:05 village--karnataka-kerala.pmtiles
+-rw-r--r-- 1 runner runner 18617893 Jan  2 06:05 village--madhya-pradesh.pmtiles
+-rw-r--r-- 1 runner runner 26585716 Jan  2 06:06 village--northwest.pmtiles
+-rw-r--r-- 1 runner runner 21533680 Jan  2 06:06 village--odisha-chhattisgarh.pmtiles
+-rw-r--r-- 1 runner runner 18004913 Jan  2 06:06 village--south-east.pmtiles
+-rw-r--r-- 1 runner runner 32685561 Jan  2 06:07 village--up.pmtiles
+-rw-r--r-- 1 runner runner 26204216 Jan  2 06:07 village--west.pmtiles
+-rw-r--r-- 1 runner runner  1911925 Jan  2 06:12 ward.pmtiles
