@@ -103,6 +103,34 @@ def divisions(shards: dict) -> dict:
     return {f: {p: v for p, v in parts.items() if len(v) > 1 or area_key(v[0][0]) != p} for f, parts in files.items()}   # not a state that is its own only district
 
 
+def towns_in_sights(shards: dict, sights: Path) -> set:
+    """Wikidata has Cologne as a Roman city and Frankfurt as a tourist attraction. In the lists of famous places they are the towns that they are, and the search has the town alone.
+    spots.py knows a town by GeoNames' main name (Köln); here is the one in English too. Other names don't count: Nineveh is one of Mosul's, and has its ruins. Returns the files of the
+    search that changed."""
+    towns, found, changed = defaultdict(list), {}, set()
+    for rows in shards.values():
+        for r in rows:
+            if (r["l"] == "town" or r["l"] == "spot" and r.get("k") == "city") and r.get("i", 3) <= 2 and not r.get("d"):
+                x, y = r.get("c") or [(r["b"][0] + r["b"][2]) / 2, (r["b"][1] + r["b"][3]) / 2]
+                towns[norm(r["n"])].append((x, y, r["i"]))
+    for p in sorted(sights.glob("*.json")):
+        parts, n = json.loads(p.read_text(encoding="utf-8")), len(found)
+        for place in (x for places in parts.values() for x in places):
+            name, kind, lng, lat, fid = place[:5]
+            least = {"sight": 2, "fort": 1, "ruins": 1}.get(kind)   # ruins and castles: of a town of 100,000 people or more
+            if least and name != "Taxila" and any(i <= least and abs(x - lng) < 0.3 and abs(y - lat) < 0.2 for x, y, i in towns.get(norm(name), ())):   # Taxila: the ruins and the town beside them are two places
+                place[1], found[fid] = "city", name
+        if len(found) > n or any(x[4] in found for places in parts.values() for x in places):
+            p.write_text(json.dumps(parts, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    for key, rows in shards.items():
+        keep = [r for r in rows if not (r["l"] == "spot" and r["f"] in found and r.get("k") in ("sight", "fort", "ruins"))]
+        if len(keep) < len(rows):
+            rows[:] = keep
+            changed.add(key)
+    print(f"towns among the famous places: {len(found)} {sorted(found.values())[:60]}")
+    return changed
+
+
 def main(folder: str = "web/search"):
     out = Path(folder)
     shards = {p.stem: read(p) for p in sorted(out.glob("*.json")) if not p.stem.startswith("~")}
@@ -115,6 +143,7 @@ def main(folder: str = "web/search"):
             changed.add(key)
         for r in rows:
             r.pop("o", None)
+    changed |= towns_in_sights(shards, out.parent / "sights")
 
     # 1. renamed places
     new = {fold(v) for v in ALIASES.values()}
