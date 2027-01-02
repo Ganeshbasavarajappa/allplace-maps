@@ -118,7 +118,7 @@ def towns_in_sights(shards: dict, sights: Path) -> set:
         for place in (x for places in parts.values() for x in places):
             name, kind, lng, lat, fid = place[:5]
             least = {"sight": 2, "fort": 1, "ruins": 1}.get(kind)   # ruins and castles: of a town of 100,000 people or more
-            if least and name != "Taxila" and any(i <= least and abs(x - lng) < 0.3 and abs(y - lat) < 0.2 for x, y, i in towns.get(norm(name), ())):   # Taxila: the ruins and the town beside them are two places
+            if least and norm(name) not in ("taxila", "pachacamac") and any(i <= least and abs(x - lng) < 0.3 and abs(y - lat) < 0.2 for x, y, i in towns.get(norm(name), ())):   # there the ruins and the town beside them are two places
                 place[1], found[fid] = "city", name
         if len(found) > n or any(x[4] in found for places in parts.values() for x in places):
             p.write_text(json.dumps(parts, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
