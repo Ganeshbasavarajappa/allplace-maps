@@ -195,16 +195,41 @@ const SKY = { 0: 'clear sky', 1: 'mostly clear', 2: 'partly cloudy', 3: 'cloudy'
 const AIR = [[50, 'good'], [100, 'moderate'], [150, 'unhealthy for sensitive people'], [200, 'unhealthy'], [300, 'very unhealthy'], [1e9, 'hazardous']];
 const ICONS = [[0, '☀️'], [2, '🌤️'], [3, '☁️'], [48, '🌫️'], [57, '🌦️'], [67, '🌧️'], [77, '🌨️'], [82, '🌧️'], [86, '🌨️'], [99, '⛈️']];   // up to this weather code
 const FROM = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
-async function weather(ll, sea = false) {   // the spot is rounded to about 1 km before it is sent; at sea with the waves
+/* Waves, and the tides of a model of the oceans: its sea level for every hour; the turns are read between the hours. Null away from the sea.
+   Asked for in GMT: with the time zone of a place half an hour apart, as India's, the service labels the values of 5:30 with 5:00. */
+async function marine(ll, shift) {   // shift: seconds ahead of GMT there, or a promise of it
+  const d = await plain(`https://marine-api.open-meteo.com/v1/marine?latitude=${ll.lat.toFixed(2)}&longitude=${ll.lng.toFixed(2)}&timezone=GMT&current=wave_height,wave_period,sea_surface_temperature&hourly=sea_level_height_msl&past_days=1&forecast_days=3`), c = d?.current;
+  return d && { wave: c?.wave_height == null ? null : { h: c.wave_height, every: c.wave_period, water: c.sea_surface_temperature }, tide: tides(d.hourly, await shift) };
+}
+function tides(hourly, shift = 0, now = Date.now()) {   // {next: [{high, m, time, day}], range}; times of the place, `day` if it is not today there
+  const all = hourly?.sea_level_height_msl || [], first = all.findIndex(x => x != null), rest = first < 0 ? [] : all.slice(first), end = rest.findIndex(x => x == null), v = end < 0 ? rest : rest.slice(0, end);
+  const from = Date.parse(`${hourly?.time?.[first]}Z`), at = Math.max(0, Math.floor((now - from) / 36e5)), day = v.slice(at, at + 25);
+  if (!(from > 0) || day.length < 25) return null;
+  const turns = [];
+  for (let i = 1, j; i < v.length - 1; i = j + 1) {
+    for (j = i; v[j + 1] === v[i];) j++;   // hours with the same level: the turn is in the middle of them, if it is one
+    const [a, b, c] = [v[i - 1], v[i], v[j + 1]], high = b > a && b > c;
+    if (c == null || (!high && !(b < a && b < c))) continue;
+    const x = j > i ? (j - i) / 2 : (a - c) / (2 * (a - 2 * b + c));   // else the top of the parabola through the three
+    turns.push({ high, at: from + (i + x) * 36e5, m: j > i ? b : b - (a - c) * x / 4 });
+  }
+  for (let i = 1; i < turns.length;) if (Math.abs(turns[i].m - turns[i - 1].m) < 0.05) { turns.splice(i - 1, 2); i = Math.max(1, i - 1); } else i++;   // a ripple, not a tide
+  const say = t => new Date(Math.round(t / 3e5) * 3e5 + shift * 1000).toISOString(), today = new Date(now + shift * 1000).toISOString().slice(0, 10);
+  return { range: Math.max(...day) - Math.min(...day), next: turns.filter(t => t.at > now).slice(0, 4).map(t => {
+    const [date, time] = say(t.at).split('T');
+    return { high: t.high, m: t.m, time: time.slice(0, 5), day: date === today ? '' : new Date(`${date}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }) };
+  }) };
+}
+async function weather(ll, sea = false) {   // the spot is rounded to about 1 km before it is sent; at sea with the waves and tides
   const at = `latitude=${ll.lat.toFixed(2)}&longitude=${ll.lng.toFixed(2)}&timezone=auto`;
-  const airP = plain(`https://air-quality-api.open-meteo.com/v1/air-quality?${at}&current=us_aqi`), waveP = sea ? plain(`https://marine-api.open-meteo.com/v1/marine?${at}&current=wave_height,wave_period,sea_surface_temperature`) : null;
-  const w = await plain(`https://api.open-meteo.com/v1/forecast?${at}&current=temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max&forecast_days=7`);
+  const airP = plain(`https://air-quality-api.open-meteo.com/v1/air-quality?${at}&current=us_aqi`);
+  const wP = plain(`https://api.open-meteo.com/v1/forecast?${at}&current=temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max&forecast_days=7`), seaP = sea ? marine(ll, wP.then(x => x?.utc_offset_seconds || 0)) : null, w = await wP;
   if (!w?.current) return null;
-  const aqi = (await airP)?.current?.us_aqi, wave = (await waveP)?.current, c = w.current, d = w.daily || {}, n = Math.round;
+  const aqi = (await airP)?.current?.us_aqi, water = await seaP, c = w.current, d = w.daily || {}, n = Math.round;
   return { zone: w.timezone, shift: w.utc_offset_seconds, temp: n(w.current.temperature_2m), sky: SKY[w.current.weather_code] || '', hi: n(d.temperature_2m_max?.[0]), lo: n(d.temperature_2m_min?.[0]), rain: d.precipitation_probability_max?.[0], uv: d.uv_index_max?.[0] == null ? null : n(d.uv_index_max[0]),
     days: (d.time || []).map((day, i) => d.temperature_2m_max?.[i] != null && ({ day, icon: ICONS.find(([x]) => d.weather_code?.[i] <= x)?.[1] || '', sky: SKY[d.weather_code?.[i]] || '', hi: n(d.temperature_2m_max?.[i]), lo: n(d.temperature_2m_min?.[i]), rain: d.precipitation_probability_max?.[i] })).slice(1).filter(Boolean),
     rise: d.sunrise?.[0]?.slice(11, 16), set: d.sunset?.[0]?.slice(11, 16), wind: c.wind_speed_10m == null ? null : { v: c.wind_speed_10m, gust: c.wind_gusts_10m, from: FROM[n((c.wind_direction_10m || 0) / 45) % 8] },
-    wave: wave?.wave_height == null ? null : { h: wave.wave_height, every: wave.wave_period, water: wave.sea_surface_temperature }, aqi: aqi == null ? null : n(aqi), air: aqi == null ? '' : AIR.find(([x]) => aqi <= x)[1] };
+    wave: water?.wave || null, tide: water?.tide || null, aqi: aqi == null ? null : n(aqi), air: aqi == null ? '' : AIR.find(([x]) => aqi <= x)[1] };
 }
 /* ---- US Geological Survey (public domain): the earthquakes of the last twelve months within 100 km, of magnitude 4 and more */
 async function quakes(ll) {   // the spot is rounded to about 10 km before it is sent
@@ -234,5 +259,5 @@ function shift(zone) {   // when the clocks there change next, within a year, an
   } catch { /* a zone that this browser doesn't know */ }
   return null;
 }
-return { LANGS, qid, entity, names, facts, leaders, article, guide, gallery, readable, page, around, seek, photos, climate, weather, quakes, clock, shift, word, shorten };
+return { LANGS, qid, entity, names, facts, leaders, article, guide, gallery, readable, page, around, seek, photos, climate, weather, marine, tides, quakes, clock, shift, word, shorten };
 })();

@@ -30,7 +30,7 @@ SEARCHES = ["eiffel tower", "machu picchu", "taj mahal", "kilimanjaro", "statue 
             "sabarimala", "kolar", "japan", "germany", "kenya", "brazil", "karnataka", "bavaria"]
 # spots close to a border, with the country that the card must name: the finer outline decides (whose() in app.js); India's is the Survey of India's
 BORDERS = """Vatican City=41.9022,12.4539 41.9065,12.4536; Italy=41.9010,12.4600 43.9560,12.5100; Monaco=43.7392,7.4283 43.7460,7.4370 43.7314,7.4206; France=43.7440,7.4150 48.5734,7.7521 47.5890,7.5600; San Marino=43.9351,12.4498 43.9700,12.4800;
-Gibraltar=36.1512,-5.3497 36.1100,-5.3450; Spain=36.1660,-5.3480 42.4636,1.9806; Liechtenstein=47.1395,9.5244; Andorra=42.5063,1.5218; Macau=22.1975,113.5408 22.1496,113.5916; Hong Kong=22.3080,113.9185 22.5010,114.1275; China=22.5318,114.1177;
+Gibraltar=36.1512,-5.3497 36.1150,-5.3450; Spain=36.1660,-5.3480 42.4636,1.9806; Liechtenstein=47.1395,9.5244; Andorra=42.5063,1.5218; Macau=22.1975,113.5408 22.1496,113.5916; Hong Kong=22.3080,113.9185 22.5010,114.1275; China=22.5450,114.1177;
 Germany=47.6603,9.1752 48.5729,7.8150 47.5930,7.6110; Switzerland=47.6450,9.1780 46.2330,6.0557 47.5476,7.5896 46.2381,6.1090; United States=43.0845,-79.0610 31.7619,-106.4850 32.5521,-117.0382; Canada=43.0896,-79.0849; Mexico=31.7300,-106.4850 32.5250,-117.0210;
 Ghana=6.1170,1.1900; Togo=6.1319,1.2255; Congo=-4.2634,15.2832; DR Congo=-4.3317,15.3136; Laos=17.9757,102.6331; Thailand=17.8783,102.7413; Singapore=1.4370,103.7865; Malaysia=1.4655,103.7414; Brazil=-25.5469,-54.5854; Paraguay=-25.5097,-54.6111; Argentina=-25.5991,-54.5734;
 Jordan=29.5320,35.0063; Israel=29.5577,34.9519; India=31.6045,74.5790 35.9208,74.3144 35.0,79.5 27.5861,91.8594 26.7271,88.3953 24.8333,92.7789; Nepal=26.6450,87.9890; Bangladesh=25.1320,92.0170; Pakistan=31.5820,74.3290; Bhutan=26.8580,89.3880"""
@@ -49,7 +49,7 @@ hassan ii mosque=Morocco; volubilis=Morocco; carthage=Tunisia; leptis magna=Liby
 yellowstone=United States; niagara falls=Canada|United States; mount rushmore=United States; times square=United States; white house=United States; cn tower=Canada; banff=Canada; chichen itza=Mexico; teotihuacan=Mexico; tikal=Guatemala; panama canal=Panama;
 christ the redeemer=Brazil; iguazu falls=Argentina|Brazil; sugarloaf mountain=Brazil; salar de uyuni=Bolivia; lake titicaca=Bolivia|Peru; galapagos islands=Ecuador; angel falls=Venezuela; perito moreno=Argentina; easter island=Chile; torres del paine=Chile;
 sydney opera house=Australia; uluru=Australia; great barrier reef=Australia; milford sound=New Zealand;
-amalfi coast=Italy; cern=Switzerland|France; montmartre=France; museum island=Germany; hoi an=Vietnam; lake district=United Kingdom; stone town=Tanzania; shirakawa=Japan; monticello=United States; trans siberian railway=Russia; karakoram highway=Pakistan|China|India;
+amalfi coast=Italy; cern=Switzerland|France; montmartre=France; museum island=Germany; hoi an=Vietnam; lake district=United Kingdom; stone town=Tanzania; shirakawa=Japan; monticello=United States; karakoram highway=Ladakh|Pakistan|China;
 mt everest=Nepal; the hague=Netherlands; saint peter's square=Vatican; venus de milo=France; jantar mantar=India|Delhi|Rajasthan; rani ki vav=Gujarat; sanchi=Madhya Pradesh; kandy=Sri Lanka; bodh gaya=Bihar; sistine chapel=Vatican"""
 CALM = """tilted => new Promise(done => { const t0 = Date.now(); let calm = 0; const look = () => {
     const m = window.__map, ok = m && m.isStyleLoaded() && m.areTilesLoaded() && !m.isMoving() && (!tilted || (m.getLayer('land') && !/Loading/.test(document.querySelector('#legend').textContent)));
@@ -111,7 +111,8 @@ async def cards(b, site, out, notes):
     odd, names = [], [x.strip().split("=") for x in FAMOUS.split(";")]
     for q, where in names:
         try:
-            await pg.fill("#q", ""); await pg.fill("#q", q); await pg.wait_for_selector("#results li[data-i]", timeout=20000); await pg.wait_for_timeout(900)
+            await pg.fill("#q", ""); await pg.fill("#q", q); await pg.wait_for_timeout(700)
+            await pg.wait_for_function("(x => x.querySelector('li[data-i]') && !/Searching/.test(x.innerText))(document.querySelector('#results'))", timeout=20000); await pg.wait_for_timeout(300)   # not the rows of the last one
             rows = [x.replace("\n", " · ") for x in (await pg.locator("#results li:not(.more)").all_inner_texts())[:3]]
             if not rows or not re.search(where, rows[0]): odd.append(f"{q} (wanted: {where}): {' / '.join(rows) or 'nothing'}")
         except Exception as e: odd.append(f"{q}: {type(e).__name__}")

@@ -7,8 +7,8 @@ setup: tests/test_app.py's, then
   WORLD_SAMPLE=1 OVERTURE_RELEASE=2026-12-16.0 python pipeline/spots.py build
   WORLD_SAMPLE=1 OVERTURE_RELEASE=2026-12-16.0 python pipeline/world.py build
 run: python tests/test_world.py"""
-import asyncio, gzip, io, json, re, subprocess, sys, time
-from datetime import date, timedelta
+import asyncio, gzip, io, json, math, re, subprocess, sys, time
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 from PIL import Image
 from playwright.async_api import async_playwright
@@ -48,6 +48,7 @@ E = {
     "Q243": entity("Q243", {"en": "Eiffel Tower"}, "tower located on the Champ de Mars in Paris, France", {"en": "Eiffel Tower", "hi": "एफ़िल टॉवर"}, {
         "P2048": [amount(312, "Q11573"), amount(330, "Q11573", rank="preferred")], "P84": [item("Q903")], "P571": [time_claim(1889)], "P1435": [item("Q904")], "P1174": [amount(5900000, year=2022)], "P1329": [text("+33 892 70 12 39")], "P968": [text("mailto:info@example.org")],
         "P6375": [{"mainsnak": {"snaktype": "value", "datavalue": {"value": {"text": "5 avenue Anatole-France, 75007 Paris", "language": "fr"}, "type": "monolingualtext"}}, "rank": "normal"}]}),
+    "Q237": entity("Q237", {"en": "Vatican City"}, "sovereign city-state", {"en": "Vatican City"}, {"P1082": [amount(764, year=2023)]}),
     "Q17": entity("Q17", {"en": "Japan"}, "country in East Asia", {"en": "Japan", "ja": "日本"}, {"P1082": [amount(1, year=2001)]}),
     "Q1490": entity("Q1490", {"en": "Tokyo"}, "capital of Japan", {"en": "Tokyo"}, {}),
     "Q365": entity("Q365", {"en": "Cologne"}, "city in North Rhine-Westphalia, Germany", {"de": "Köln"}, {}),
@@ -61,6 +62,7 @@ PAGES = {
     ("en", "Kyoto"): ("Kyoto (Japanese: 京都, Kyōto [kʲoꜜːto] ), officially Kyoto City (京都市, Kyōto-shi), is the capital city of Kyoto Prefecture in the Kansai region of Japan's largest and most populous island of Honshu. As of 2020, the city had a population of 1.46 million. The city is the cultural anchor of the substantially larger Greater Kyoto, a metropolitan statistical area. Kyoto is one of the oldest municipalities in Japan, having been chosen in 794 as the new seat of Japan's imperial court by Emperor Kanmu...", "Q34600", True),
     ("kn", "ಕ್ಯೋಟೋ"): ("ಕ್ಯೋಟೋ ಜಪಾನ್ ದೇಶದ ಒಂದು ನಗರ. ಇದು ಹಿಂದೆ ಜಪಾನಿನ ರಾಜಧಾನಿಯಾಗಿತ್ತು.", "Q34600", False),
     ("en", "Eiffel Tower"): ("The Eiffel Tower is a wrought-iron lattice tower on the Champ de Mars in Paris, France. It is named after the engineer Gustave Eiffel, whose company designed and built the tower from 1887 to 1889.", "Q243", True),
+    ("en", "Vatican City"): ("Vatican City is a landlocked city-state, an enclave within Rome, Italy.", "Q237", False),
     ("en", "Japan"): ("Japan is an island country in East Asia. It is located in the Pacific Ocean off the northeast coast of the Asian mainland.", "Q17", False),
     ("en", "Tokyo"): ("Tokyo is the capital and most populous city of Japan. ( ) Its islands reach far into the Pacific Ocean.", "Q1490", False),
     ("de", "Köln"): ("Köln ist mit über einer Million Einwohnern die bevölkerungsreichste Stadt des Landes Nordrhein-Westfalen.", "Q365", False),
@@ -107,7 +109,9 @@ async def outside(pg, broken=False):
             return await give({"query": {"pages": [shot(3, "Third <i>gate</i>.jpg", 0.004, 0), shot(1, "Gate.jpg", 0.001, 0, "<p>The <b>gate</b> in \"spring\"</p>"), shot(2, "Gate again.jpg", 0.001, 0), shot(4, "Map.png", 0.002, 0, mime="image/png"), shot(5, "No licence.jpg", 0.003, 0, licence=""), shot(6, "Nude model.jpg", 0.003, 0.001),
                                                    shot(7, "Bridge.jpg", 0, 0.005, by="", licence="Public domain"), *far]}})
         if u.netloc == "marine-api.open-meteo.com":
-            return await give({"current": {"wave_height": 1.24, "wave_period": 6.4, "sea_surface_temperature": 27.6}})
+            day = datetime.now(timezone.utc).replace(hour=0, minute=0) - timedelta(days=1)   # high water at 3 and 15 o'clock in GMT: at noon and midnight in Tokyo
+            return await give({"utc_offset_seconds": 0, "current": {"wave_height": 1.24, "wave_period": 6.4, "sea_surface_temperature": 27.6},
+                               "hourly": {"time": [f"{day + timedelta(hours=i):%Y-%m-%dT%H:%M}" for i in range(96)], "sea_level_height_msl": [round((0.1 if float(q["latitude"]) < 9 else 1) * math.cos((i - 3) * math.pi / 6), 2) for i in range(96)]}})
         if u.netloc == "air-quality-api.open-meteo.com":
             return await give({"current": {"us_aqi": 62}})
         if u.netloc == "www.wikidata.org" and q["action"] == "wbgetclaims":
@@ -201,6 +205,11 @@ async def main():
             check("Wind 31 km/h from the south-west, gusts 55 km/h" in t and "aves" not in t, "a strong wind is mentioned")
             s = await spot("sea", "9.95,76.10", 9, None); await pg.wait_for_timeout(1500); s = await sheet()
             check("Waves about 1.2 m, one every 6 s · wind 31 km/h" in s and "water 28 °C · not for navigation" in s and "sea" in s.split("\n")[0].lower(), f"at sea: waves, wind and water: {s[:420]!r}")
+            tide = r"Tide\n(High|Low) (\w{3} )?(00|12|06|18):00 \([+−]1\.0 m\), (low|high) (\w{3} )?(06|18|00|12):00 \([+−]1\.0 m\)\n"
+            check(re.search(tide + "Then (high|low)", s) and s.count("Waves about") == 1, f"and the tides: {s[s.find('Tide'):][:300]!r}")
+            await spot("shallow", "8.0,75.5", 9, None); await pg.wait_for_timeout(1500); s = await sheet(); check("Tide\nHardly any\n" in s, f"a sea with hardly any tide: {s[s.find('Tide'):][:200]!r}")
+            await spot("beach", "12.87,74.825", 12, None); await pg.wait_for_function("document.querySelector('#nowRow')?.innerText.includes('Tide')", timeout=15000); s = await sheet()
+            check(re.search(tide + r"Waves about 1\.2 m, water 28 °C · then (high|low)", s) and "Mangaluru" in s, f"tides on land beside the sea: {s[s.find('Tide'):][:300]!r}")
             # ---- near this spot: places with an article
             await pg.evaluate("localStorage.setItem('bm.lang', '\"en\"')"); await spot("near", "35.05,135.75")
             await pg.click("[data-act=near]"); n = await sheet("#panel"); check("around Kyoto" in n, f"Nearby around the tapped spot: {n[:120]!r}")
@@ -328,12 +337,19 @@ async def main():
             # the finer outline says which country: the countries' own are coarse beside a border, and the smallest had no shape at all
             for name, at, nation, never in (("St. Peter's Square", "41.9022,12.4539", "Vatican City", "Rome"), ("Rome", "41.8950,12.4822", "Italy", "Vatican"), ("Aflao", "6.1170,1.1940", "Ghana", "Togo"), ("a beach of Monaco", "43.7460,7.4370", "Monaco", "France"), ("Beausoleil", "43.7500,7.4100", "France", "Monaco"), ("Konstanz", "47.6603,9.1752", "Germany", "Switzerland"), ("Kreuzlingen", "47.6510,9.1750", "Switzerland", "Germany")):
                 t = await spot("nation" + at[:5], at, 11, None); check(f"Country\n{nation}" in t and never not in t.split("Height")[0], f"{name} is in {nation}: {t[:160]!r}")
+            t = await spot("holy", "41.9022,12.4539"); check("About Vatican City" in t and "an enclave within Rome" in t and "Population" not in t and await pg.locator("#aboutBox [data-about]").count() == 0, f"an article also where the country is all there is: {t[-700:-300]!r}")
+            t = await spot("gib", "36.1345,-5.3500", wait="#sheet .rows .row"); check(t.startswith("Gibraltar\nCountry\n") and "State" not in t[:300], f"a state that is the whole country has no row of its own: {t[:120]!r}")
+            t = await spot("lux", "49.6117,6.1300", wait="#sheet .rows .row"); check("ISO code LU-L" in t, "the canton of Luxembourg keeps its row")
+            t = await spot("hk", "22.5010,114.1275", wait="#sheet .rows .row"); check(t.startswith("North District\nState in Hong Kong\n") and "Xianggang" not in t, f"Hong Kong is not a district of China here: {t[:120]!r}")
+            t = await spot("pr", "18.235,-66.035", wait="#sheet .rows .row"); check(t.startswith("Caguas\nCounty in Puerto Rico\n") and "\nPuerto Rico\n" in t, f"Puerto Rico keeps its municipalities, which are listed with the United States: {t[:160]!r}")
             # ---- landmarks that were hard to find
             for q, want, near in (("sigiriya", "Sigiriya", "Sri Lanka"), ("saint basil's cathedral", "St. Basil's Cathedral", "Russia"), ("pokrovsky", "Pokrovsky Cathedral (St. Basil's Cathedral)", "Russia"), ("st basils cath", "St. Basil's Cathedral", "Russia"), ("atomium", "Atomium", "Belgium"), ("the little mermaid", "The Little Mermaid", "Denmark"), ("little mermaid", "Little Mermaid (The Little Mermaid)", "Denmark"),
                                   ("mont saint michel", "Mont Saint-Michel (Mount Saint-Michel)", "France"), ("mt everest", "Mount Everest", "Nepal"), ("ha long bay", "Hạ Long Bay", "Vietnam"), ("sahara", "Sahara", "6 countries"), ("st. peter's basilica", "St. Peter's Basilica", "Vatican City"), ("the netherlands", "Netherlands", "Country")):
                 r = await find(q); check(r and r[0].startswith(want) and near in r[0], f"“{q}” finds {want} first: {r[:3]}")
             r = await find("saint basil"); check(sum("Basil" in x for x in r) == 1, f"a place is listed once, whatever its names: {r[:3]}")
             r = await find("kandy"); check(sum(x.startswith("Kandy") and "Notable place" in x for x in r) == 0 and any(x.startswith("KandyCity") for x in r), f"a town on the World Heritage list is there once: {r[:3]}")
+            for q, far in (("sahara", 3), ("mont saint michel", 11.9), ("atomium", 14)):
+                await find(q); await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#sheet .rows .row", timeout=20000); await pg.wait_for_timeout(2500); z = float(re.search(r"map=([\d.]+)/", await pg.evaluate("location.hash"))[1]); check(abs(z - far) < 0.3, f"{q}: shown from zoom {far}, {z}")
             await find("sigiriya"); await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#sheet .rows .row", timeout=20000); await pg.wait_for_timeout(1500); check("UNESCO World Heritage Site" in await sheet(), "a World Heritage site says so")
             # ---- a country's card
             await pg.goto(url("jp", "map=4/36/138")); await pg.wait_for_timeout(2500); await find("japan"); await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#factBox .row", timeout=20000); await pg.evaluate("document.querySelector('#aboutBox').scrollIntoView()"); await pg.wait_for_selector("#aboutBox .wiki", timeout=15000); await pg.wait_for_timeout(1500); t = await sheet()

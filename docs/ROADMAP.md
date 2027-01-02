@@ -73,6 +73,8 @@
 - [x] Famous places of a country, a state, and a district of India, the best known first
 - [x] Public holidays of the next months and the exchange rate with your own money, renewed at every deploy
 - [x] The weather of the next six days; strong winds; waves, wind and water temperature at sea
+- [x] Tides, at sea and on land beside it (a model of the oceans; the card says that it is not for navigation)
+- [x] The map goes as near to a found place as it is large: a desert from far, a statue from close by
 - [x] An article and the official website on every country's card
 - [x] South Africa's wards of 2026, postcode areas of the Netherlands and Australia, Australia's state electoral divisions, American school districts, British police force areas
 - [x] States and provinces of today with detailed borders in every country, each called what it is called there ("Regency or city", "Local authority")

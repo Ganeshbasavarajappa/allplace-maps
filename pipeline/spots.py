@@ -51,6 +51,10 @@ LANDMARKS = [
     ("sight", 20, "Q41176 Q40357"),   # any other building that is known in 20 languages: parliaments, headquarters …, and prisons
     ("sight", 30, "Q31855 Q1497375"), ("sight", 40, "Q123705"),   # research institutes (CERN) and groups of buildings, neighbourhoods (Montmartre)
     ("region", 25, "Q46831 Q8514 Q34763 Q165 Q9430 Q39594 Q37901 Q33837 Q75520")]   # mountain ranges, deserts, peninsulas, seas, oceans, bays, straits, archipelagos, plateaus
+# The size of these decides how near the map goes to them. By area all but those that are always small; by length only where the length is how far
+# the thing reaches (that of a ski resort is the sum of its slopes, of a race track the way round, of a cave that of all its passages)
+SMALL = {"temple", "worship", "fort", "palace", "museum", "tower", "theatre", "market", "cave", "spring", "pass"}
+LONG = {"region", "lake", "island", "canal", "canyon", "glacier", "nature", "bridge", "square", "monument", "beach", "dam"}
 KNOWN = 20   # with articles in this many languages, a landmark is also found by its name in other languages
 LANGS = "fr es de it pt nl pl ru uk tr ar fa he hi bn mr ta te kn ml gu pa ur ne si th vi id ja zh ko el sv cs hu ro sr".split()
 BIG = {"lake", "island", "park", "peak", "volcano", "canyon", "glacier", "beach", "region", "canal", "nature"}   # their points may lie kilometres apart
@@ -82,25 +86,26 @@ MISSING = []   # answers that this build does without: it is not kept for later 
 _refused = False   # the service gave no answer to one question after all tries: the next ones get a single try
 
 
-PREFIXES = {"wikidata": "PREFIX wd: <http://www.wikidata.org/entity/> PREFIX wdt: <http://www.wikidata.org/prop/direct/> PREFIX wikibase: <http://wikiba.se/ontology#> "
-                        "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> PREFIX skos: <http://www.w3.org/2004/02/skos/core#> ",
-            "osm-planet": "PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:> PREFIX geo: <http://www.opengis.net/ont/geosparql#> "}
+PREFIX = ("PREFIX wd: <http://www.wikidata.org/entity/> PREFIX wdt: <http://www.wikidata.org/prop/direct/> PREFIX wikibase: <http://wikiba.se/ontology#> "
+          "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> PREFIX skos: <http://www.w3.org/2004/02/skos/core#> "
+          "PREFIX p: <http://www.wikidata.org/prop/> PREFIX psn: <http://www.wikidata.org/prop/statement/value-normalized/> ")
+AGENT = "everyplace-maps data build (github.com/Ganeshbasavarajappa)"
 
 
-def sparql(name: str, query: str, pd, build, data="wikidata"):
-    """Rows from Wikidata or OpenStreetMap ("osm-planet"), by way of QLever: its public copy answers in a second what Wikidata's own service
-    gives up on. The first column is called ?item. An answer is kept in build/spots/src, for a run in which the service refuses."""
+def sparql(name: str, query: str, pd, build):
+    """Rows from Wikidata by way of QLever: its public copy answers in a second what Wikidata's own service gives up on. The first
+    column is called ?item. An answer is kept in build/spots/src, for a run in which the service refuses."""
     global _refused
-    stem = f"{data.split('-')[0]}_{name}.csv"
+    stem = f"wikidata_{name}.csv"
     f, older = build.RAW / stem, OUT / "src" / stem
     if not f.exists():
         build.RAW.mkdir(parents=True, exist_ok=True)
         tmp, code = f.with_suffix(".part"), ""
-        text = PREFIXES[data] + query
+        text = PREFIX + query
         for wait in (20,) if _refused else (20, 90, 240, 480, 900):   # it refuses (429) after about eight questions in a row: a pause before each, a longer one after a refusal
             time.sleep(wait)
-            r = subprocess.run(["curl", "-sSL", "--compressed", "--max-time", "300", "-A", "everyplace-maps data build (github.com/Ganeshbasavarajappa)", "-w", "%{http_code}",
-                                "-H", "Accept: text/csv", "--data-urlencode", f"query={text}", "-o", str(tmp), f"https://qlever.dev/api/{data}"], stdout=subprocess.PIPE, text=True)
+            r = subprocess.run(["curl", "-sSL", "--compressed", "--max-time", "300", "-A", AGENT, "-w", "%{http_code}",
+                                "-H", "Accept: text/csv", "--data-urlencode", f"query={text}", "-o", str(tmp), "https://qlever.dev/api/wikidata"], stdout=subprocess.PIPE, text=True)
             code = r.stdout if r.returncode == 0 else f"{r.stdout}, curl error {r.returncode}"   # a transfer that was cut off still says 200
             if code == "200":
                 break
@@ -117,8 +122,6 @@ def sparql(name: str, query: str, pd, build, data="wikidata"):
         else:
             raise RuntimeError(f"{stem}: answer {code} {tmp.read_bytes()[:200]!r}" if tmp.exists() else f"{stem}: answer {code}")
     d = pd.read_csv(f, dtype=str, keep_default_na=False)
-    if data != "wikidata":
-        return d
     d["q"] = pd.to_numeric(d["item"].str.extract(r"Q(\d+)>?$")[0], errors="coerce")
     return d[d["q"].notna()].assign(q=lambda x: x["q"].astype("int64"))
 
@@ -144,6 +147,15 @@ def placed(d, pd):
     at = d["at"].str.extract(r"(?i)^\s*POINT\s*\(\s*(-?[\d.]+(?:e-?\d+)?)\s+(-?[\d.]+(?:e-?\d+)?)\s*\)")   # mountains on Mars come with their planet in front
     d = d.assign(lon=pd.to_numeric(at[0]), lat=pd.to_numeric(at[1]), n=pd.to_numeric(d["links"], errors="coerce"))
     return d[d["lon"].notna() & d["lat"].notna()]
+
+
+def fitting(m2, m, lat):
+    """The zoom at which something of this area and length (in metres) is as wide as the part of a phone's screen above the card, and can be seen as a
+    whole there: a statue from close by, a desert from far. 0 = not known."""
+    import numpy as np
+    per = 78271.5 * np.cos(np.radians(lat))   # metres on a point of the screen at zoom 0
+    z = np.fmin(np.log2(per * 150 / np.sqrt(m2)), np.log2(per * 250 / m))
+    return z.clip(3, 14).round(1).fillna(0)
 
 
 def our_names(build):
@@ -183,6 +195,19 @@ def landmarks(pd, build):
     except Exception as e:
         print(f"::warning::World Heritage sites not marked: {type(e).__name__}: {e}")
         MISSING.append("heritage")
+    w["z"] = 0.0
+    try:
+        cl = lambda yes, more="": " ".join(["wd:" + c for k, _, cs in LANDMARKS if yes(k) for c in cs.split()] + more.split())
+        s = sparql("size", f"""SELECT DISTINCT ?item ?m2 ?m WHERE {{ {{ {{ VALUES ?class {{ {cl(lambda k: k not in SMALL)} }} ?item wdt:P31/wdt:P279* ?class }} UNION {{ ?item wdt:P1435 wd:Q9259 }}
+                ?item p:P2046 ?s . ?s a wikibase:BestRank ; psn:P2046/wikibase:quantityAmount ?m2 . FILTER (?m2 >= 250000) }}
+            UNION {{ VALUES ?class {{ {cl(lambda k: k in LONG, "Q728937")} }} ?item wdt:P31/wdt:P279* ?class . ?item p:P2043 ?s . ?s a wikibase:BestRank ; psn:P2043/wikibase:quantityAmount ?m . FILTER (?m >= 800) }}
+            ?item wikibase:sitelinks ?links . FILTER (?links >= 5) }}""", pd, build)
+        s = pd.DataFrame({"q": s["q"], "m2": pd.to_numeric(s["m2"], errors="coerce"), "m": pd.to_numeric(s["m"], errors="coerce")}).groupby("q").max()
+        w["z"] = fitting(w["q"].map(s["m2"]), w["q"].map(s["m"]), w["lat"])
+        print("landmarks with a size:", int((w["z"] > 0).sum()), w[w["z"] > 0].groupby("k")["z"].median().round(1).to_dict())
+    except Exception as e:
+        print(f"::warning::landmarks without their size: {type(e).__name__}: {e}")
+        MISSING.append("size")
     bare = sorted(w["q"][w["name"] == ""])
     if bare:   # a name that is the same in every language stands there once, under "mul": the Atomium
         try:
@@ -246,15 +271,50 @@ def power(pd, build):
 THE = set("US GB NL PH MV BS GM AE DO CF KM MH SB CD".split())   # Embassy of the Netherlands
 
 
+OFFICE = {"country": "country", "kind": "diplomatic", "sub": "consulate", "high": "embassy", "name": "name", "en": "name:en", "phone": "phone", "phone2": "contact:phone",
+          "site": "website", "site2": "contact:website", "city": "addr:city"}   # our column: OpenStreetMap's key
+
+
+def offices(pd, build):
+    """Everything that OpenStreetMap has under office=diplomatic with the country it is of: one question to Overpass for the whole world. An answer
+    is kept in build/spots/src, for a run in which the service is busy."""
+    f, older = build.RAW / "osm_missions.json", OUT / "src" / "osm_missions.json"
+    if not f.exists():
+        build.RAW.mkdir(parents=True, exist_ok=True)
+        tmp, said = f.with_suffix(".part"), ""
+        for wait, host in ((0, "overpass-api.de"), (180, "overpass-api.de"), (5, "overpass.private.coffee"), (600, "overpass-api.de")):   # both want a pause after a busy answer
+            time.sleep(wait)
+            r = subprocess.run(["curl", "-sSL", "--compressed", "--max-time", "400", "-A", AGENT, "-w", "%{http_code}", "-o", str(tmp), f"https://{host}/api/interpreter",
+                                "--data-urlencode", 'data=[out:json][timeout:300];nwr["office"="diplomatic"]["country"];out center tags;'], stdout=subprocess.PIPE, text=True)
+            try:
+                a = json.loads(tmp.read_text(encoding="utf-8")) if r.returncode == 0 and r.stdout == "200" else {}
+                said = f"answer {r.stdout}, curl {r.returncode}, {len(a.get('elements', []))} found {a.get('remark', '')}"
+            except ValueError:
+                a, said = {}, f"answer {r.stdout}, not as JSON"
+            if a.get("elements") and not a.get("remark"):   # a remark: out of time or memory there
+                tmp.replace(f)
+                older.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(f, older)
+                break
+            print(f"  embassies from {host}: {said}", flush=True)
+        else:
+            if not older.exists():
+                raise RuntimeError(f"OpenStreetMap's offices: {said}")
+            print(f"::warning::embassies: {said}; the answer of an earlier build is used")
+            shutil.copy(older, f)
+    rows = []
+    for x in json.loads(f.read_text(encoding="utf-8"))["elements"]:
+        t, at = x.get("tags") or {}, x if "lat" in x else x.get("center") or {}
+        if "lat" in at:
+            rows.append({"item": f"{x['type'][0]}{x['id']}", "lon": float(at["lon"]), "lat": float(at["lat"]), **{c: str(t.get(k, "")) for c, k in OFFICE.items()}})
+    return pd.DataFrame(rows).drop_duplicates("item")
+
+
 def missions(cities, pd, build):
     """Every embassy and consulate that OpenStreetMap knows, with the country it is of (`of`, ISO code), its kind (`mk`: e embassy, c consulate,
     h honorary consulate), phone number, website and city. The names in English: many have only one in the language of the place."""
     import numpy as np
-    import shapely
-    d = sparql("missions", """SELECT DISTINCT ?item ?country ?kind ?sub ?high ?name ?en ?phone ?phone2 ?site ?site2 ?city ?wkt WHERE {
-        ?item osmkey:office "diplomatic" ; osmkey:country ?country ; geo:hasGeometry/geo:asWKT ?wkt . OPTIONAL { ?item osmkey:diplomatic ?kind } OPTIONAL { ?item osmkey:consulate ?sub }
-        OPTIONAL { ?item osmkey:embassy ?high } OPTIONAL { ?item osmkey:name ?name } OPTIONAL { ?item osmkey:name:en ?en } OPTIONAL { ?item osmkey:phone ?phone } OPTIONAL { ?item osmkey:contact:phone ?phone2 }
-        OPTIONAL { ?item osmkey:website ?site } OPTIONAL { ?item osmkey:contact:website ?site2 } OPTIONAL { ?item osmkey:addr:city ?city } }""", pd, build, "osm-planet").drop_duplicates("item")
+    d = offices(pd, build)
     cs = {c["c"]: c for c in json.loads((WEB / "countries.json").read_text(encoding="utf-8"))}
     d["of"] = d["country"].str.upper().str.extract(r"^\s*([A-Z]{2})\b")[0]
     d = d[d["of"].isin(list(cs))].copy()
@@ -262,9 +322,6 @@ def missions(cities, pd, build):
     consul = d["kind"].str.contains("consul") & ~d["kind"].str.contains("embassy") | (d["kind"] == "") & words.str.contains("(?i)consul|konsul|cónsul")
     d["mk"] = np.where(consul, np.where(words.str.contains("(?i)honou?r|honor"), "h", "c"), "e")
     d = d[d["kind"].str.contains("embassy|consul") | (d["kind"] == "") & words.str.contains("(?i)embass|ambas|embaj|botschaft|посольств|consul|konsul|high commission|大使|领事|領事|سفارة|elçili")].copy()
-    at = shapely.centroid(shapely.from_wkt(d["wkt"].values, on_invalid="ignore"))
-    d["lon"], d["lat"] = shapely.get_x(at), shapely.get_y(at)
-    d = d[np.isfinite(d["lon"].astype(float)) & np.isfinite(d["lat"].astype(float))].copy()
 
     def called(mk, of, sub, high, name, en):   # its English name, else "Consulate General of Japan"
         for n in (en, name):
@@ -472,12 +529,14 @@ def write_out(g, zoom, build):
                     p["q"] = int(r["q"])
                 if r["h"]:
                     p["h"] = int(r["h"])
+                if r["z"]:
+                    p["z"] = r["z"]
                 f.write(json.dumps({"type": "Feature", "tippecanoe": {"minzoom": int(z)}, "properties": p, "geometry": {"type": "Point", "coordinates": [round(r["lon"], 5), round(r["lat"], 5)]}},
                                    ensure_ascii=False, separators=(",", ":")) + "\n")
             row = {"n": name, "l": "spot", "f": r["fid"], "p": ", ".join(dict.fromkeys(x for x in ((r["district"], r["state"]) if india else ((r["town"], r["country"]) if r["town"] not in name else (r["country"],))) if x)),
                    "c": [round(r["lon"], 4), round(r["lat"], 4)], "i": int(r["i"]), "k": r["k"]}
-            if city_drawn(r) and r["q"] > 0:   # not in the tiles: the row says which article is about the Sahara
-                row["q"] = int(r["q"])
+            if city_drawn(r):   # not in the tiles: the row says which article is about the Sahara, and how large it is
+                row |= {**({"q": int(r["q"])} if r["q"] > 0 else {}), **({"z": r["z"]} if r["z"] else {})}
             rows.append(row)
             rows += [{**row, "n": a, "d": name} for a in alts]
     subprocess.run(["tippecanoe", "-q", "-f", "-o", str(OUT / "spot.pmtiles"), "-Z4", "-z10", "-l", "spot", "-r1", "-P", "--use-attribute-for-id=fid",
@@ -530,7 +589,7 @@ def whereabouts(g, build):
 def claimed(g, pd, build):
     """Landmarks at sea and on islets outside every outline get the country that Wikidata gives them (Hạ Long Bay: Vietnam), if it is one only and
     the territory is not disputed."""
-    rows = (g["country"] == "") & (g["src"] == -1) & (g["q"] > 0)
+    rows = (g["country"] == "") & (g["src"] == -1) & (g["q"] > 0) & ~((g["k"] == "region") & g["name"].str.contains(r"\b(?:Sea|Ocean)$"))   # the Arabian Sea is nobody's
     ask = sorted(set(g.loc[rows, "q"].astype(int)))
     if not ask:
         return
@@ -563,17 +622,17 @@ def file_key(name: str) -> str:   # as areaKey() in app.js: one source writes "J
 
 def write_sights(g, build):
     """The best-known places of every country and state, and of India's districts, for their cards: sights/JP.json = {"": [...], "Kyoto Prefecture": [...]};
-    India has a file for each state too, with its districts: sights/IN-karnataka.json. A place = [name, kind, longitude, latitude, fid, Wikidata number].
-    A town on the World Heritage list has an article in every language, as any town: that counts for a third."""
+    India has a file for each state too, with its districts: sights/IN-karnataka.json. A place = [name, kind, longitude, latitude, fid, Wikidata number, importance, zoom if known].
+    A town on the World Heritage list has an article in every language, as any town: that counts for a fifth."""
     d = g[~g["k"].isin(["city", "embassy", "region", "river", "canal", "pass", "uni", "stadium", "market", "camp", "boat"])]
-    worth = np_select(d["src"].values == -1, d["n"].values / np_select(d["twin"].values, 3, 1), np_select(d["src"].values == 3, 30, 4 - d["i"].values))   # landmarks: languages; others: a little
+    worth = np_select(d["src"].values == -1, d["n"].values / np_select(d["twin"].values, 5, 1), np_select(d["src"].values == 3, 30, 4 - d["i"].values))   # landmarks: languages; others: a little
     d = d.assign(w=worth).sort_values(["w", "i"], ascending=[False, True], kind="stable")
     code, top = {c["m"]: c["c"] for c in json.loads((WEB / "countries.json").read_text(encoding="utf-8")) if c["m"]}, defaultdict(lambda: defaultdict(list))
 
     def put(file, part, r, most):
         have = top[file][part]
         if len(have) < most and sum(x[1] == r["k"] for x in have) < max(3, most // 3):   # not ten churches
-            have.append([build.tidy(r["name"]), r["k"], round(r["lon"], 4), round(r["lat"], 4), int(r["fid"]), int(r["q"])])
+            have.append([build.tidy(r["name"]), r["k"], round(r["lon"], 4), round(r["lat"], 4), int(r["fid"]), int(r["q"]), int(r["i"]), *([r["z"]] if r["z"] else [])])
     for r in d.to_dict("records"):
         for country in str(r["country"]).split(" / "):
             c = code.get(country)
@@ -646,7 +705,7 @@ def make():
     d["lat"], d["lon"] = d["lat"].astype(float), d["lon"].astype(float)
     d["alt"] = d["alt"].fillna("")
     d["q"] = pd.to_numeric(d["wd"].astype(str).str.extract(r"^Q(\d+)$")[0], errors="coerce") if "wd" in d else 0
-    for c, v in (("pop", 0), ("n", 0), ("cap", False), ("ele", ""), ("ascii", ""), ("q", 0), ("h", 0), ("only", False), ("eng", ""), ("both", None), ("of", ""), ("mk", ""), ("tel", ""), ("url", ""), ("town", "")):
+    for c, v in (("pop", 0), ("n", 0), ("cap", False), ("ele", ""), ("ascii", ""), ("q", 0), ("h", 0), ("only", False), ("eng", ""), ("both", None), ("of", ""), ("mk", ""), ("tel", ""), ("url", ""), ("town", ""), ("z", 0)):
         d[c] = d[c].where(d[c].notna(), v) if c in d else v
     d["ele"] = pd.to_numeric(d["ele"], errors="coerce").fillna(0).astype(int)
     if marks is not None:

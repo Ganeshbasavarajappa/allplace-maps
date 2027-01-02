@@ -79,7 +79,8 @@ def main():
                                   ({"class": "primary", "ref": "SH9", "name": "Hosur Road"}, sh), ({"class": "motorway", "name": "Expressway"}, mw)])
     write("waterway", [({"class": "river", "name": "Arkavathi"}, river), ({"class": "river", "name": "Palar"}, falls_river), ({"class": "stream", "intermittent": 1}, stream)])
     write("water", [({"class": "lake"}, Polygon([(77.60, 12.94), (77.63, 12.94), (77.635, 12.96), (77.60, 12.965)])),
-                    ({"class": "lake", "intermittent": 1}, Polygon([(77.66, 13.02), (77.68, 13.02), (77.68, 13.035), (77.66, 13.035)]))])
+                    ({"class": "lake", "intermittent": 1}, Polygon([(77.66, 13.02), (77.68, 13.02), (77.68, 13.035), (77.66, 13.035)])),
+                    ({"class": "ocean"}, Polygon([(74.70, 12.84), (74.82, 12.84), (74.82, 12.90), (74.70, 12.90)]))])   # off Mangaluru
     write("water_name", [({"class": "lake", "name": "Bellandur Lake"}, Point(77.615, 12.952))])
     # a car park hidden by the 330 m tower when the map is tilted 60 degrees and faces 20 degrees, and a cafe on open ground
     write("poi", [({"class": "parking", "subclass": "parking", "name": "Back Lane Parking"}, Point(behind(spot("plain", 3, 3), 150))),
