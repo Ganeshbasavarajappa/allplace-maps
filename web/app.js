@@ -1116,7 +1116,7 @@ async function nearestPostal(ll, iso2, want = '', state = null) {   // want: thi
   // q (set by the build): 2 = a regular code; 1 = position estimated by GeoNames; 0 = a code for one organisation
   // (a court, a company) or a PO box. Take the nearest regular code; the others only if no regular code is near.
   // A few codes have a wrong position (one of Phetchaburi in Pattaya, across the gulf): when the nearest is some way off and of another state, one of this state counts if it
-  // is less than twice as far. Not in a city: Buenos Aires and the province around it have one name.
+  // is at most 15 km farther. Not in a city: Buenos Aires and the province around it have one name.
   let best = null, any = null, ours = null;
   const names = [state?.name, state?.local].map(n => n && plain(n)).filter(Boolean), known = {};
   const fits = p => (known[p.props.region || ''] ??= [plain(p.props.region)].some(r => r && names.some(n => r.startsWith(n) || n.startsWith(r))));
@@ -1137,7 +1137,7 @@ async function nearestPostal(ll, iso2, want = '', state = null) {   // want: thi
     const edge = Math.hypot(dx ? ex[dx > 0 ? 1 : 0] : 0, dy ? ey[dy > 0 ? 1 : 0] : 0);
     if (edge < (best?.d ?? MAX)) await scan(dx, dy);
   }
-  const pick = best && best.d < MAX ? (best.d > 3 && ours && !fits(best) && ours.d < 2 * best.d ? ours : best) : any;
+  const pick = best && best.d < MAX ? (best.d > 3 && ours && !fits(best) && ours.d < best.d + 15 ? ours : best) : any;
   return pick && pick.d < MAX ? pick : null;
 }
 
