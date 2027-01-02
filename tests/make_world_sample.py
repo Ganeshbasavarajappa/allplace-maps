@@ -111,6 +111,14 @@ put("fr_circo.geojson", features([({"codeDepartement": "75", "nomDepartement": "
 put("my_parlimen.geojson", features([({"state": "W.P. Kuala Lumpur", "parlimen": "P.120 Bukit Bintang", "code_state": 14, "code_parlimen": "P.120"}, box(101.69, 3.13, 101.73, 3.16))]))
 put("kr_sgg.geojson", features([({"SGG_Code": 2110101, "SIDO_SGG": "서울 종로", "SIDO": "서울", "SGG": "종로"}, box(126.95, 37.57, 127.02, 37.63))]))
 put("jp_districts.geojson", features([({"prefectureCode": "26", "districtNumber": "1", "name": "京都1区"}, box(135.70, 34.95, 135.80, 35.12)), ({"prefectureCode": "1", "districtNumber": "12", "name": "北海道12区"}, box(142, 43.5, 145, 45.5))]))
+# Kenya's sub-counties, Indonesia's regencies (all names, as squares in rows; those of Jakarta in their place), Bangkok's first six constituencies
+adm = lambda rows: features([({"shapeName": n, "shapeGroup": "", "shapeType": "ADM2"}, g) for n, g in rows])
+put("gb_KEN_ADM1.geojson", adm([("Nairobi", box(36.65, -1.45, 37.1, -1.16))]))
+put("gb_KEN_ADM2.geojson", adm([("Kilimani", box(36.76, -1.32, 36.81, -1.27)), ("Westlands", box(36.76, -1.27, 36.81, -1.2)), ("Kabete", box(36.68, -1.27, 36.76, -1.2))]))
+units = [u.strip() for x in world.ID_DAPIL.strip().splitlines() for u in x.split(": ")[1].split(",")]
+jakarta = {"Kota Jakarta Pusat": box(106.79, -6.22, 106.88, -6.14), "Kota Jakarta Selatan": box(106.74, -6.37, 106.88, -6.22), "Kota Jakarta Timur": box(106.88, -6.37, 106.98, -6.16)}
+put("gb_IDN_ADM2.geojson", adm([(u, jakarta.get(u) or box(96 + i % 40, -10 + i // 40, 96.1 + i % 40, -9.9 + i // 40)) for i, u in enumerate(units)] + [("Danau", box(99.5, 2.5, 99.6, 2.6))]))
+gpd.GeoDataFrame({"P_name": ["กรุงเทพมหานคร"] * 6, "CONS_no": range(1, 7)}, geometry=[box(100.48 + i * 0.03, 13.72, 100.51 + i * 0.03, 13.78) for i in range(6)], crs=4326).to_file(raw / "th_2569.shp", encoding="utf-8")
 put("uk_postcodes.geojson", features([({"district": "WC1", "area": "WC", "area_name": "London West Central", "places": "Bloomsbury; King's Cross"}, box(-0.135, 51.515, -0.11, 51.535))]))
 put("abs.json", {"folders": ["ASGS2016", "ASGS2021", "ASGS2025", "Census2021"]})
 put("abs_ASGS2025.json", {"services": [{"name": "ASGS2025/LGA", "type": "MapServer"}]})

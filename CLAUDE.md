@@ -24,7 +24,7 @@ web/outline.js            puts a border together again from the tiles it is cut 
 web/geocodes.js           location codes (window.GEO): DMS, Plus Codes, UTM/MGRS, DIGIPIN, and parsing them from search
 pipeline/emergency_numbers.py   web/emergency.json from Google libphonenumber, run at deploy time (Prepare site step)
 pipeline/search_index.py   spelling-tolerant search: renamed-place rows and the sound-alike index web/search/~*.json, run at deploy time
-pipeline/pack.py          last deploy step: gzips web/search and web/shapes in place, fails the deploy over 1 GB
+pipeline/pack.py          last deploy step: gzips web/search and web/shapes in place; above 985 MB it leaves out the files for downloads, a layer at a time (the app takes those borders from the tiles), and it fails the deploy over 1 GB
 pipeline/spots.py          named places: `build` (cached apart from the borders) and `merge` (every deploy, before world.py merge)
 pipeline/world.py          towns, constituencies, wards, postcode areas outside India: `build` (own cache, build/world) and `merge` (every deploy, after spots.py, before search_index.py)
 pipeline/tilehead.py       `bounds` in build.json: where each tile file reaches, so the app opens only files that cover the place

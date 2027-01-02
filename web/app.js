@@ -1392,6 +1392,8 @@ async function lookup(lng, lat) {
   const s = hits.state?.props, c = hits.country?.props, of = hits.district?.props.country;
   if (s && c && of && norm(s.country) === norm(c.name) && ![norm(c.name), norm(c.within)].includes(norm(of))) delete hits.district;   // China's districts have the whole of Hong Kong as one of them; those of Puerto Rico are listed with the United States, and stay
   if (s && c && norm(s.name) === norm(c.name) && !String(s.code || '').replace(/.*~$/, '').startsWith(c.iso2)) delete hits.state;   // the whole of a small country, as Gibraltar; the canton of Luxembourg has a code of its own
+  // Kenya's sub-counties are its constituencies; the outlines carry some names of the first draft
+  if (c?.iso2 === 'KE' && hits.pc && ['Buret', 'Cental Imenti', 'Dagoretti', 'Dujis', 'Gachoka', 'Homa Bay', 'Kilimani', 'Mukurweni', 'Mwingi East', 'Nithi', 'Siakago'].includes(hits.district?.props.name)) hits.district = { ...hits.district, props: { ...hits.district.props, name: hits.pc.props.name } };
   return hits;
 }
 /* The nearest area of a layer that passes `keep`, within so many km. */
@@ -1541,16 +1543,28 @@ const SEATS = { AR: 'Chamber of Deputies', BE: ['Chamber of Representatives', 'd
   TR: ['Grand National Assembly', 'state', 'the largest are split'], UY: 'Chamber of Representatives',
   AL: 'Parliament', AT: ['National Council', 'state', 'divided into regional ones'], BG: ['National Assembly', 'state', 'Sofia and Plovdiv are split'], DO: ['Chamber of Deputies', 'state', 'the largest are split'],
   EC: ['National Assembly', 'state', 'the largest are split'], GT: ['Congress', 'state', 'the capital city is one of its own'], IQ: 'Council of Representatives', LK: ['Parliament', 'district'], NO: 'Storting',
-  SE: ['Riksdag', 'state', 'Stockholm, Skåne and Västra Götaland are split'] };
-// where the constituencies are older than the counties, or several districts vote together
+  SE: ['Riksdag', 'state', 'Stockholm, Skåne and Västra Götaland are split'], BO: ['Chamber of Deputies', 'state', 'for about half of its seats'], EE: 'Riigikogu', FI: 'Parliament', NI: 'National Assembly',
+  PG: ['National Parliament', 'district', 'some were split in 2022'], ZA: ['National Assembly', 'state', 'for half of its seats'] };
+// where the constituencies are older than the counties, or several districts vote together (by the beginning of the name, or the ISO code)
+const votesWith = (house, name, ...codes) => Object.fromEntries(codes.map(c => [c, `Votes for the ${house} with the constituency ${name}`]));
 const SEATS_BUT = { NO: { innlandet: 'Two constituencies for the Storting: Hedmark and Oppland', agder: 'Two constituencies for the Storting: Aust-Agder and Vest-Agder', vestland: 'Two constituencies for the Storting: Hordaland and Sogn og Fjordane',
   trondelag: 'Two constituencies for the Storting: Nord-Trøndelag and Sør-Trøndelag', svalbard: '', janmayen: '', bouvet: '' }, LK: { kilinochchi: 'Votes for the Parliament with Jaffna', mannar: 'Votes for the Parliament with the constituency Vanni', mullaitivu: 'Votes for the Parliament with the constituency Vanni',
-  vavuniya: 'Votes for the Parliament with the constituency Vanni' } };
+  vavuniya: 'Votes for the Parliament with the constituency Vanni' },
+  PG: { 'PG-NCD': 'Three open electorates for the National Parliament: Moresby North-East, North-West and South' },
+  DK: { 'DK-81': 'Also a constituency for the Folketing (North Jutland)', 'DK-82': 'Two constituencies for the Folketing: East Jutland and West Jutland', 'DK-83': 'Two constituencies for the Folketing: Funen and South Jutland',
+    'DK-84': 'Four constituencies for the Folketing: Copenhagen, Greater Copenhagen, North Zealand and Bornholm', 'DK-85': 'Also a constituency for the Folketing' },
+  EE: { harju: 'Four constituencies for the Riigikogu: three in Tallinn, and one with Rapla County', rapla: 'Votes for the Riigikogu with Harju County', hiiu: 'Votes for the Riigikogu with Lääne and Saare counties',
+    laaneviru: 'Also a constituency for the Riigikogu', laane: 'Votes for the Riigikogu with Hiiu and Saare counties', saare: 'Votes for the Riigikogu with Hiiu and Lääne counties', jarva: 'Votes for the Riigikogu with Viljandi County',
+    viljandi: 'Votes for the Riigikogu with Järva County', jogeva: 'Votes for the Riigikogu with Tartu County', tartu: 'Two constituencies for the Riigikogu: the city of Tartu, and the county with Jõgeva',
+    voru: 'Votes for the Riigikogu with Põlva and Valga counties', valga: 'Votes for the Riigikogu with Põlva and Võru counties', polva: 'Votes for the Riigikogu with Valga and Võru counties' },
+  FI: { 'FI-18': 'Two constituencies for the Parliament: Helsinki and the rest of Uusimaa', ...votesWith('Parliament', 'Häme', 'FI-06', 'FI-16'), ...votesWith('Parliament', 'Southeast Finland', 'FI-02', 'FI-04', 'FI-09'), ...votesWith('Parliament', 'Savo-Karelia', 'FI-13', 'FI-15'),
+    ...votesWith('Parliament', 'Vaasa', 'FI-03', 'FI-07', 'FI-12'), ...votesWith('Parliament', 'Oulu', 'FI-05', 'FI-14') },
+  IS: { 'IS-1': 'Three constituencies for the Althing: Reykjavík North, Reykjavík South and Southwest', 'IS-7': 'Votes for the Althing with the constituency Northeast (Hornafjörður: South)', ...votesWith('Althing', 'South', 'IS-2', 'IS-8'), ...votesWith('Althing', 'Northwest', 'IS-3', 'IS-4', 'IS-5'), ...votesWith('Althing', 'Northeast', 'IS-6') } };
 // where everybody votes for the same lists
 const ONE_SEAT = { AM: 'National Assembly', GE: 'Parliament', IL: 'Knesset', MC: 'National Council', MD: 'Parliament', ME: 'Parliament', NA: 'National Assembly', NL: 'House of Representatives', RS: 'National Assembly', SK: 'National Council', SM: 'Grand and General Council',
   TL: 'National Parliament' };
-function seatsNote(id, name) {   // a region that is its only province has no row for the province
-  const own = Object.entries(SEATS_BUT[here?.hits.country?.props.iso2] || {}).find(([k]) => norm(name).replace(/ø/g, 'o').startsWith(k));
+function seatsNote(id, name, code) {   // a region that is its only province has no row for the province
+  const own = Object.entries(SEATS_BUT[here?.hits.country?.props.iso2] || {}).find(([k]) => k === code || norm(name).replace(/ø/g, 'o').startsWith(k));
   if (own) return id === (here.hits.country.props.iso2 === 'LK' ? 'district' : 'state') ? own[1] : '';
   const s = [SEATS[here?.hits.country?.props.iso2]].flat(), level = s[1] || 'state';
   return s[0] && (id === level || (id === 'state' && level === 'district' && here.hits.district?.props.d)) ? `Also a constituency for the ${s[0]}${s[2] ? ` (${s[2]})` : ''}` : '';
@@ -1586,7 +1600,7 @@ function rowHTML(id, h) {
   if (id === 'hood') extra.push([p.alt, [...new Set([...(h.more || []), p.city])].filter(x => x && x !== p.name && !(here && borough(here, x))).join(', ')].filter(Boolean).join(' · '));
   if (p.note) extra.push(p.note);
   if (id === 'country') extra.push('Tap for its capital, currency, languages and more', ONE_SEAT[p.iso2] && norm(here?.hits.state?.props.country || p.name) === norm(p.name) ? `All of it is one constituency for the ${ONE_SEAT[p.iso2]}` : '');
-  if (id === 'state' || id === 'district') extra.push(seatsNote(id, p.name));
+  if (id === 'state' || id === 'district') extra.push(seatsNote(id, p.name, p.code));
   return `<div class="row"><span class="k"><i style="background:${L.color}"></i>${esc(rowName(id, p))}</span>
     <span class="v" data-show="${h.key}:${h.id}" role="button" tabindex="0">${esc(p.name)}${p.local ? ` <span class="loc">${esc(p.local)}</span>` : ''}${extra.some(Boolean) ? `<small>${esc(extra.filter(Boolean).join(' · '))}</small>` : ''}</span>
     ${canSave(h.key) ? `<button class="dl" data-dl="${h.key}:${h.id}:kml" aria-label="Download the border of ${esc(p.name)} as KML">KML</button>` : ''}</div>`;
@@ -1772,7 +1786,8 @@ const hasFile = key => !!BY[key.split('--')[0]]?.export && !abroad(key);
 const canSave = key => { const L = BY[key?.split('--')[0]]; return !!L && L.lookup !== 'nearest' && L.kind !== 'place' && (hasFile(key) || !!window.OUTLINE); };
 async function shapeOf(key, fid) {
   const [id, part] = key.split('--'), h = here?.hits?.[id], MOST = 48;
-  if (hasFile(key)) return getJSON(`shapes/${id}/${fid}.json?v=${V}`);
+  const file = hasFile(key) && await getJSON(`shapes/${id}/${fid}.json?v=${V}`).catch(e => { if (!window.OUTLINE) throw e; });   // left out when the site grows too large (pipeline/pack.py)
+  if (file) return file;
   const { minZoom, maxZoom } = await head(key), known = h && [h, ...(h.rest || [])].find(x => x.id === fid)?.props, name = known?.name || lastRow?.d || lastRow?.n;
   const mine = r => r.l === id && r.f === fid && (r.v || '') === (part || ''), row = lastRow && mine(lastRow) ? lastRow : name && (await shard(shardKey(norm(name))).catch(() => [])).find(mine);
   const read = async (z, tiles) => {   // the area's pieces in these tiles
@@ -1962,12 +1977,20 @@ async function search(text) {
   // sound-alikes help when the name was not found; when it was, a few are enough
   const hit = out.some(r => !r._sound && exact(r) && level(r) < 2), typedN = out.filter(r => !r._sound).length;
   let left = hit ? 3 : typedN >= 8 ? 6 : 40;
-  const res = oncePerPlace(out).filter(r => !r._sound || (!(hit && (r._sound === 2 || r._off)) && left-- > 0)).slice(0, 40);   // Karnataka was found: no Korint Kanalı
+  const res = oncePerPlace(out).filter(r => !r._sound || (!(hit && (r._sound === 2 || r._off)) && left-- > 0)).filter(fewOfMany(nq)).slice(0, 40);   // Karnataka was found: no Korint Kanalı
   if (map && map.getZoom() >= 12 && [...nq].length >= 3 && !/^\d+$/.test(nq)) {   // shops, hotels, bus stops around the middle of the map: after the best few
     const near = await nearNamed(nq).catch(() => []);
     res.splice(typedN < 5 ? typedN : 3, 0, ...near.slice(0, typedN < 5 ? 8 : 4));
   }
   return res;
+}
+function fewOfMany(nq) {   // Bangkok has 33 constituencies, Paris 18: three of such a row are enough until a number is typed. India's have names, with the number in brackets
+  const seen = {};
+  return r => {
+    const stem = r.n.replace(/\d+(st|nd|rd|th|re|e)?\b|\b[IVX]+$/g, '#'), k = `${r.l}:${r.p}:${stem}`;
+    if (!['pc', 'ac', 'ward'].includes(r.l) || /\d/.test(nq) || stem === r.n || /\)$/.test(r.n)) return true;
+    return (seen[k] = (seen[k] || 0) + 1) <= 3;
+  };
 }
 function oncePerPlace(rows) {   // Berlin is a state, a district and a town with the same border: the best of them is enough. So is one of the names of a place
   const seen = new Map(), ids = new Set();

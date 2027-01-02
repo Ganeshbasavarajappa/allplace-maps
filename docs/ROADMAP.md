@@ -67,7 +67,7 @@
 - [x] Landmarks worldwide in the search and on the map, by their names in many languages
 - [x] Country cards: an article in 45 languages, time and weather in the capital, traffic side, emergency numbers, plugs and voltage, government, climate, people, economy, and more
 - [x] The app opens only the border files that cover the place on screen
-- [ ] More countries with constituencies, wards and postcode areas: needs open data for each (Nepal, Bangladesh, Pakistan, Nigeria, Kenya, Mexico … for constituencies; Belgium's postcode areas are being redrawn by its post office)
+- [ ] More countries with constituencies, wards and postcode areas: needs open data for each (Nepal, Bangladesh, Pakistan, Nigeria, the Philippines, Mexico … for constituencies; maps of Hungary's and Bangladesh's on GitHub allow only non-commercial use; Belgium's postcode areas are being redrawn by its post office)
 
 ## v1.10 (January 2027): more on every card
 - [x] Famous places of a country, a state, and a district of India, the best known first
@@ -78,7 +78,8 @@
 - [x] An article and the official website on every country's card
 - [x] South Africa's wards of 2026, postcode areas of the Netherlands and Australia, Australia's state electoral divisions, American school districts, British police force areas
 - [x] Postcode areas of France, Italy, Spain, Mexico, Switzerland, Norway and Finland
-- [x] Where a state, a district or the whole country is a constituency, the card says so (41 countries)
+- [x] Where a state, a district or the whole country is a constituency, the card says so (49 countries)
+- [x] The constituencies of Indonesia (84), Thailand (400, as in the election of 2026) and Kenya (290)
 - [x] States and provinces of today with detailed borders in every country, each called what it is called there ("Regency or city", "Local authority")
 - [x] Earthquakes near a place, strong sun, visa rules and travel advice, population estimates of 2025
 - [x] Streets and addresses anywhere in the world, in the search box and in Directions

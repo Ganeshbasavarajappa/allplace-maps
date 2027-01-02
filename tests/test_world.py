@@ -288,6 +288,8 @@ async def main():
                                   ("stockholm", "59.33,18.07", "Also a constituency for the Riksdag (Stockholm, Skåne and Västra Götaland are split)"), ("amsterdam", "52.3731,4.8926", "All of it is one constituency for the House of Representatives")):
                 t = await spot(tag, at, 12, None); check(want in t, f"{tag}: {want!r}: {t[:700]!r}" if want not in t else f"{tag}: {want!r}")
             t = await spot("longyear", "78.22,15.63", 9, None); check("Storting" not in t and "Norway" in t, f"nobody votes for the Storting in Svalbard: {t[:160]!r}")
+            await pg.goto(url("th", "map=6/13/101")); await pg.wait_for_timeout(2500); r = await find("bangkok"); n = sum("constituency" in x for x in r); check(n == 3, f"three of Bangkok's constituencies, not all of them: {r}")
+            r = await find("bangkok constituency 5"); check(r[0].startswith("Bangkok constituency 5"), f"and each by its number: {r[:3]}")
             await pg.goto(url("pc", "map=6/51/0")); await pg.wait_for_timeout(2500); await find("holborn and"); await pg.click("#results li[data-i='0']"); await pg.wait_for_selector("#aboutBox .wiki", timeout=20000); t = await sheet()
             check("Parliament constituency in United Kingdom" in t and "is a parliamentary constituency" in t, f"a constituency from the search, its article found by name: {t[:260]!r}")
             for q, want in (("62701", ("Springfield", "County\nSangamon", "State\nIllinois", "Country\nUnited States")), ("560001", ("Taluk / Tehsil\n", "District\nBengaluru", "Country\nIndia"))):   # a code alone says nothing
@@ -299,6 +301,8 @@ async def main():
                 x = await d.value; return x.suggested_filename, open(await x.path(), encoding="utf-8").read()
             t = await spot("kml", "39.80,-89.65", 11, None); n, k = await save('#sheet .dl[data-dl^="district--world:"]')
             check(n == "Sangamon_County.kml" and "<Polygon>" in k and "geoBoundaries" in k and "<name>Sangamon" in k, f"a county as KML: {n} {k[:200]!r}")
+            await ctx.route("**/shapes/**", lambda r: r.fulfill(status=404, body="")); t = await spot("kml-in", "13.137,78.129", 11, None); n, k = await save('#sheet .dl[data-dl^="district--in:"]'); await ctx.unroute("**/shapes/**")
+            check(n == "Kolar_District.kml" and "<Polygon>" in k and "<name>Kolar" in k, f"a district of India whose file was left out: {n} {k[:200]!r}")
             await pg.goto(url("geo", "map=5/40/-95")); await pg.wait_for_timeout(2500); await find("illinois"); await pg.click("#results li:has(.tag:text('State'))"); await pg.wait_for_selector("[data-dl$=':geojson']", timeout=15000)
             n, k = await save("[data-dl$=':geojson']"); g = json.loads(k)["features"][0]; ring = max((r[0] for r in g["geometry"]["coordinates"]), key=len); xs, ys = [c[0] for c in ring], [c[1] for c in ring]
             size = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:]))) / 2
@@ -345,6 +349,12 @@ async def main():
             for name, at, nation, never in (("St. Peter's Square", "41.9022,12.4539", "Vatican City", "Rome"), ("Rome", "41.8950,12.4822", "Italy", "Vatican"), ("Aflao", "6.1170,1.1940", "Ghana", "Togo"), ("a beach of Monaco", "43.7460,7.4370", "Monaco", "France"), ("Beausoleil", "43.7500,7.4100", "France", "Monaco"), ("Konstanz", "47.6603,9.1752", "Germany", "Switzerland"), ("Kreuzlingen", "47.6510,9.1750", "Switzerland", "Germany")):
                 t = await spot("nation" + at[:5], at, 11, None); check(f"Country\n{nation}" in t and never not in t.split("Height")[0], f"{name} is in {nation}: {t[:160]!r}")
             t = await spot("holy", "41.9022,12.4539"); check("About Vatican City" in t and "an enclave within Rome" in t and "Population" not in t and await pg.locator("#aboutBox [data-about]").count() == 0, f"an article also where the country is all there is: {t[-700:-300]!r}")
+            # constituencies that are sub-counties (Kenya) or sets of regencies (Indonesia), and where a region or two of them vote together
+            t = await spot("nairobi-west", "-1.2870,36.7900", wait="#sheet .rows .row"); check("Dagoretti North" in t.split("County")[0] and "National Assembly constituency\nDagoretti North" in t and "Kilimani" not in t, f"a constituency of Kenya under its name of today: {t[:200]!r}")
+            t = await spot("jakarta", "-6.1800,106.8300", wait="#sheet .rows .row"); check("House of Representatives constituency (dapil)\nJakarta II DKI Jakarta II" in t, f"a constituency of Indonesia: {t[:300]!r}")
+            for name, at, says in (("Espoo", "60.2055,24.6559", "Two constituencies for the Parliament: Helsinki"), ("Odense", "55.4038,10.4024", "Folketing: Funen and South Jutland"), ("Tartu", "58.3780,26.7290", "Two constituencies for the Riigikogu"),
+                                   ("Akureyri", "65.6826,-18.0907", "Votes for the Althing with the constituency Northeast"), ("Mendi", "-6.1478,143.6573", "Also a constituency for the National Parliament (some were split in 2022)"), ("Port Moresby", "-9.4438,147.1803", "Three open electorates for the National Parliament"), ("Durban", "-29.8587,31.0218", "Also a constituency for the National Assembly (for half of its seats)")):
+                t = await spot(name.lower(), at, wait="#sheet .rows .row"); check(says in t, f"{name}: {says}" + ("" if says in t else f" - {t[:400]!r}"))
             t = await spot("gib", "36.1345,-5.3500", wait="#sheet .rows .row"); check(t.startswith("Gibraltar\nCountry\n") and "State" not in t[:300], f"a state that is the whole country has no row of its own: {t[:120]!r}")
             t = await spot("lux", "49.6117,6.1300", wait="#sheet .rows .row"); check("ISO code LU-L" in t, "the canton of Luxembourg keeps its row")
             t = await spot("hk", "22.5010,114.1275", wait="#sheet .rows .row"); check(t.startswith("North District\nState in Hong Kong\n") and "Xianggang" not in t, f"Hong Kong is not a district of China here: {t[:120]!r}")

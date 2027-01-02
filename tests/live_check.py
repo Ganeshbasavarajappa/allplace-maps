@@ -25,7 +25,8 @@ TAPS = {"kyoto": "35.0116,135.7681", "london": "51.5308,-0.1238", "new-york": "4
         "nairobi": "-1.2864,36.8172", "lagos": "6.4541,3.3947", "cairo": "30.0444,31.2357", "sao-paulo": "-23.5505,-46.6333", "mexico-city": "19.4326,-99.1332", "istanbul": "41.0054,28.9768", "jakarta": "-6.1754,106.8272",
         "dhaka": "23.8103,90.4125", "kathmandu": "27.7172,85.324", "colombo": "6.9271,79.8612", "dubai": "25.1972,55.2744", "beijing": "39.9163,116.3972", "a-village-in-france": "43.9119,5.2", "kolar": "13.137,78.13", "bengaluru": "12.9716,77.5946", "cape-town": "-33.9249,18.4241", "amsterdam": "52.3731,4.8926", "arabian-sea": "15.2,71.5", "north-sea": "56,3",
         "male": "4.1755,73.5093", "suva": "-18.1416,178.4419", "honolulu": "21.3069,-157.8583", "reykjavik": "64.1466,-21.9426", "moscow": "55.7558,37.6173", "hanoi": "21.0285,105.8542", "manila": "14.5995,120.9842", "lima": "-12.0464,-77.0428",
-        "addis-ababa": "9.03,38.74", "edinburgh": "55.9533,-3.1883", "milan": "45.4642,9.19", "madrid": "40.4168,-3.7038", "noumea": "-22.2735,166.4481"}
+        "addis-ababa": "9.03,38.74", "edinburgh": "55.9533,-3.1883", "milan": "45.4642,9.19", "madrid": "40.4168,-3.7038", "noumea": "-22.2735,166.4481",
+        "zurich": "47.3721,8.5422", "oslo": "59.9127,10.7461", "helsinki": "60.1699,24.9384", "stockholm": "59.3293,18.0686", "vatican": "41.9022,12.4539", "gibraltar": "36.1400,-5.3520", "goa-beach": "15.5440,73.7550", "copenhagen": "55.6761,12.5683", "port-moresby": "-9.4438,147.1803", "bangkok": "13.7563,100.5018", "pattaya": "12.9236,100.8825", "bandung": "-6.9175,107.6191", "mombasa": "-4.0435,39.6682"}
 SEARCHES = ["eiffel tower", "machu picchu", "taj mahal", "kilimanjaro", "statue of liberty", "louvre", "serengeti", "sahara", "10115", "90210", "SW1A 1AA", "holborn and st pancras", "springfield", "cologne", "turkey", "tokyo", "münchen", "東京", "नेपाल", "nairobi",
             "sabarimala", "kolar", "japan", "germany", "kenya", "brazil", "karnataka", "bavaria"]
 # spots close to a border, with the country that the card must name: the finer outline decides (whose() in app.js); India's is the Survey of India's
@@ -34,6 +35,12 @@ Gibraltar=36.1512,-5.3497 36.1150,-5.3450; Spain=36.1660,-5.3480 42.4636,1.9806;
 Germany=47.6603,9.1752 48.5729,7.8150 47.5930,7.6110; Switzerland=47.6450,9.1780 46.2330,6.0557 47.5476,7.5896 46.2381,6.1090; United States=43.0845,-79.0610 31.7619,-106.4850 32.5521,-117.0382; Canada=43.0896,-79.0849; Mexico=31.7300,-106.4850 32.5250,-117.0210;
 Ghana=6.1170,1.1900; Togo=6.1319,1.2255; Congo=-4.2634,15.2832; DR Congo=-4.3317,15.3136; Laos=17.9757,102.6331; Thailand=17.8783,102.7413; Singapore=1.4370,103.7865; Malaysia=1.4655,103.7414; Brazil=-25.5469,-54.5854; Paraguay=-25.5097,-54.6111; Argentina=-25.5991,-54.5734;
 Jordan=29.5320,35.0063; Israel=29.5577,34.9519; India=31.6045,74.5790 35.9208,74.3144 35.0,79.5 27.5861,91.8594 26.7271,88.3953 24.8333,92.7789; Nepal=26.6450,87.9890; Bangladesh=25.1320,92.0170; Pakistan=31.5820,74.3290; Bhutan=26.8580,89.3880"""
+# the postcode of well-known spots, in the countries whose areas are on the map
+POSTCODES = """75001=48.8606,2.3376; 69002=45.7578,4.8320; 97400=-20.8789,55.4481; 00184=41.8902,12.4922; 20121|20122|20123=45.4642,9.1900; 00120=41.9022,12.4539; 47890=43.9356,12.4473; 28013=40.4168,-3.7038; 08002=41.3870,2.1700; 41003|41004|41001=37.3891,-5.9845;
+06000|06060=19.4326,-99.1332; 44100=20.6767,-103.3475; 8001=47.3721,8.5422; 1201|1204=46.2044,6.1432; 9490=47.1410,9.5209; 0150|0151|0152|0154|0155=59.9127,10.7461; 9008=69.6492,18.9553; 00100=60.1719,24.9414; 10117=52.5163,13.3777; 1012=52.3731,4.8926; SW1|SW1A=51.5010,-0.1416; 10001=40.7484,-73.9857"""
+# and the constituency
+SEATS = """Dagoretti North=-1.2921,36.7856; Mvita=-4.0547,39.6636; Jakarta II=-6.1754,106.8272; Jakarta III=-6.1352,106.8133; West Java I=-6.9147,107.6098; Bali=-8.6705,115.2126; Central Java V=-7.5755,110.8243; South Sulawesi I=-5.1477,119.4327; Papua=-2.5337,140.7181;
+Chiang Mai constituency 1=18.7883,98.9853; Phuket constituency 1=7.8804,98.3923; Kyoto 1st district=35.0116,135.7681; New York 12th District=40.7580,-73.9855; Holborn and St Pancras=51.5308,-0.1238; Köln I=50.9413,6.9583; Dublin Central=53.3498,-6.2603; Okręg do Sejmu RP nr 19=52.2297,21.0122"""
 # sights that people everywhere look for, with the country that the first result must name
 FAMOUS = """machu picchu=Peru; nazca lines=Peru; petra=Jordan; masada=Israel; dome of the rock=Israel|Palestine; baalbek=Lebanon; palmyra=Syria; babylon=Iraq; persepolis=Iran; burj khalifa=United Arab; sheikh zayed mosque=United Arab;
 kaaba=Saudi; hegra=Saudi; hagia sophia=Türkiye; pamukkale=Türkiye; ephesus=Türkiye; registan=Uzbekistan; issyk kul=Kyrgyz; mohenjo daro=Pakistan; badshahi mosque=Pakistan; mount everest=Nepal; lumbini=Nepal; swayambhunath=Nepal; paro taktsang=Bhutan;
@@ -108,6 +115,17 @@ async def cards(b, site, out, notes):
             if f"| {nation} |" not in t.split("Height")[0] or (nation != "India" and nation not in head): odd.append(f"{nation} {at}: {head} … {(re.search(r'(?:Country|Territory)[^|]* [|] [^|]*', t) or ['no country'])[0]}")
         except Exception as e: odd.append(f"{nation} {at}: {type(e).__name__}")
     await note("borders", f"{len(spots) - len(odd)} of {len(spots)} spots close to a border are in the right country; not these:\n  " + "\n  ".join(odd))
+    async def spots(name, known, pattern):   # does the card have the right area for each?
+        odd, known = [], [x.strip().split("=") for x in known.split(";")]
+        for want, at in known:
+            try:
+                await pg.goto(f"{site}?live={int(time.time())}#map=13/{at.replace(',', '/')}&at={at}", timeout=60000); await pg.wait_for_selector("#sheet .rows .row", timeout=40000); await pg.wait_for_timeout(800)
+                t = await text(2500); m = re.search(pattern, t)
+                if not m or not any(m[1].strip() == w or m[1].startswith(f"{w} ") for w in want.split("|")) or "Nearest" in m[2]: odd.append(f"{want} at {at}: {m[0] if m else t[:160]}")
+            except Exception as e: odd.append(f"{want} at {at}: {type(e).__name__}")
+        await note(name, f"{len(known) - len(odd)} of {len(known)} spots have the right one; not these:\n  " + "\n  ".join(odd))
+    await spots("postcode areas", POSTCODES, r"(?:Postcode|ZIP code|Postal code)[^|]*[|] ([^|]+) [|] ([^|]*)")
+    await spots("constituencies", SEATS, r"(?:[Cc]onstituency|[Cc]ongressional district|House of Representatives district)[^|]*[|] ([^|]+) [|] ([^|]*)")
     odd, names = [], [x.strip().split("=") for x in FAMOUS.split(";")]
     for q, where in names:
         try:
